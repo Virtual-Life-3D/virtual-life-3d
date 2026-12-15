@@ -189,6 +189,78 @@ export class SoundEngine {
     this._tone(high ? 988 : 523, high ? 0.28 : 0.14, 'square', 0.05, high ? 988 : 523);
   }
 
+  playLatch() {
+    if (this.muted || !this.started || !this.ctx) return;
+    this._tone(130, 0.07, 'triangle', 0.06, 70);
+  }
+
+  playSit() {
+    if (this.muted || !this.started || !this.ctx) return;
+    this._tone(160, 0.08, 'sine', 0.04, 110);
+  }
+
+  playBell() {
+    if (this.muted || !this.started || !this.ctx) return;
+    this._tone(1580, 0.16, 'sine', 0.055, 1560);
+    setTimeout(() => this._tone(2120, 0.18, 'sine', 0.045, 2100), 80);
+  }
+
+  playSplash() {
+    if (this.muted || !this.started || !this.ctx) return;
+    this._tone(280, 0.18, 'triangle', 0.05, 95);
+    setTimeout(() => this._tone(420, 0.14, 'sine', 0.04, 180), 60);
+  }
+
+  playHammer() {
+    if (this.muted || !this.started || !this.ctx) return;
+    [0, 140, 280].forEach((d) => {
+      setTimeout(() => this._tone(210, 0.09, 'square', 0.045, 90), d);
+    });
+  }
+
+  playElevator() {
+    if (this.muted || !this.started || !this.ctx) return;
+    this._tone(784, 0.18, 'sine', 0.05, 784);
+    setTimeout(() => this._tone(1046, 0.28, 'sine', 0.055, 1046), 140);
+  }
+
+  playBeep(ok = true) {
+    if (this.muted || !this.started || !this.ctx) return;
+    this._tone(ok ? 920 : 280, 0.16, 'sine', 0.05, ok ? 1180 : 220);
+  }
+
+  updateBoat(active, speedRatio) {
+    if (!this.started || !this.ctx || !this.engineGain) return;
+    const t = this.ctx.currentTime;
+    if (this.muted || !active) {
+      this.engineGain.gain.setTargetAtTime(0, t, 0.08);
+      this.screechGain.gain.setTargetAtTime(0, t, 0.06);
+      return;
+    }
+    const base = 36 + speedRatio * 55;
+    this.engineOsc1.frequency.setTargetAtTime(base, t, 0.08);
+    this.engineOsc2.frequency.setTargetAtTime(base * 1.5, t, 0.08);
+    this.engineFilter.frequency.setTargetAtTime(160 + speedRatio * 280, t, 0.08);
+    this.engineGain.gain.setTargetAtTime(0.035 + speedRatio * 0.038, t, 0.1);
+    this.screechGain.gain.setTargetAtTime(0, t, 0.06);
+  }
+
+  updateFlight(active, speedRatio, isJet) {
+    if (!this.started || !this.ctx || !this.engineGain) return;
+    const t = this.ctx.currentTime;
+    if (this.muted || !active) {
+      this.engineGain.gain.setTargetAtTime(0, t, 0.08);
+      this.screechGain.gain.setTargetAtTime(0, t, 0.06);
+      return;
+    }
+    const base = isJet ? (78 + speedRatio * 145) : (48 + speedRatio * 75);
+    this.engineOsc1.frequency.setTargetAtTime(base, t, 0.08);
+    this.engineOsc2.frequency.setTargetAtTime(base * (isJet ? 1.5 : 2.0), t, 0.08);
+    this.engineFilter.frequency.setTargetAtTime(isJet ? (400 + speedRatio * 950) : (260 + speedRatio * 420), t, 0.08);
+    this.engineGain.gain.setTargetAtTime(0.045 + speedRatio * 0.04, t, 0.1);
+    this.screechGain.gain.setTargetAtTime(0, t, 0.06);
+  }
+
   _tone(freq, dur, type, vol, endFreq) {
     const ctx = this.ctx;
     if (!ctx) return;

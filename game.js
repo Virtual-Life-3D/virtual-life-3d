@@ -54,7 +54,7 @@ import { createWorld } from './src/world.js';
   });
 
   const scene = new T.Scene();
-  const camera = new T.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.15, 380);
+  const camera = new T.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.15, 760);
 
   const tex = createTextures(T, renderer);
   if (tex.envMap) scene.environment = tex.envMap;
@@ -71,6 +71,41 @@ import { createWorld } from './src/world.js';
     { name: 'Crimson Racing Suit', price: 35, shirt: 0xdc2626, pants: 0x111827, cap: 0x111827 },
   ];
 
+  const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+
+  const DEFAULT_INV = {
+    passport: 1,
+    permit: 0,
+    econTicket: 0,
+    vipTicket: 0,
+    hammer: 1,
+    rod: 1,
+    tentKit: 1,
+    wood: 2,
+    iron: 1,
+    rubber: 1,
+    plastic: 1,
+    fish: 0,
+  };
+
+  const DEFAULT_CHATS = {
+    maya: [
+      { from: 'them', text: 'Hey! Just finished inspecting the new Novaterra Grand Skyscraper — the 40F elevator view is unreal!' },
+    ],
+    liam: [
+      { from: 'them', text: 'Grabbed my camera by the Harbor Marina. Yachts are docked and ready to sail!' },
+    ],
+    elena: [
+      { from: 'them', text: 'Want to try the new Apex Go-Karting Arena later? 3 laps of pure speed!' },
+    ],
+    noah: [
+      { from: 'them', text: 'Virtual Airlines counters are open! Economy and VIP flights go to all 15 cities.' },
+    ],
+    sophia: [
+      { from: 'them', text: 'Remember to keep your Passport ready for inter-city border checks and grab a City Hall permit before building on the islands!' },
+    ],
+  };
+
   const defaults = {
     energy: 92,
     mood: 88,
@@ -79,16 +114,29 @@ import { createWorld } from './src/world.js';
     questStep: 0,
     stars: 0,
     timeHours: 9.25,
+    dayIndex: 0,
     outfitIdx: 0,
     ownedOutfits: [0],
     gender: 'male',
-    renderDist: 165,
+    renderDist: 240,
+    equippedItem: null,
+    inv: { ...DEFAULT_INV },
+    builtPlots: [],
+    pitchedTents: [],
+    chats: JSON.parse(JSON.stringify(DEFAULT_CHATS)),
   };
-  let state = { ...defaults };
+  let state = { ...defaults, inv: { ...DEFAULT_INV }, chats: JSON.parse(JSON.stringify(DEFAULT_CHATS)) };
   try {
-    const saved = JSON.parse(localStorage.getItem('novaterra-save-v12') || '{}');
-    state = { ...defaults, ...saved };
+    const saved = JSON.parse(localStorage.getItem('novaterra-save-v14') || localStorage.getItem('novaterra-save-v13') || '{}');
+    state = {
+      ...defaults,
+      ...saved,
+      inv: { ...DEFAULT_INV, ...(saved.inv || {}) },
+      chats: { ...JSON.parse(JSON.stringify(DEFAULT_CHATS)), ...(saved.chats || {}) },
+    };
     if (!Array.isArray(state.ownedOutfits)) state.ownedOutfits = [0];
+    if (!Array.isArray(state.builtPlots)) state.builtPlots = [];
+    if (!Array.isArray(state.pitchedTents)) state.pitchedTents = [];
   } catch (_) {}
 
   const player = models.createCharacter({
@@ -102,6 +150,7 @@ import { createWorld } from './src/world.js';
   player.x = -12;
   player.z = 10;
   player.y = 0;
+  player.vy = 0;
   player.heading = Math.PI * 0.75;
   player.group.position.set(player.x, 0, player.z);
   scene.add(player.group);
@@ -110,19 +159,42 @@ import { createWorld } from './src/world.js';
   const clamp100 = (v) => Math.max(0, Math.min(100, v));
   function save() {
     try {
-      localStorage.setItem('novaterra-save-v12', JSON.stringify(state));
+      localStorage.setItem('novaterra-save-v14', JSON.stringify(state));
     } catch (_) {}
+  }
+
+  function addGameHours(hours) {
+    const total = state.timeHours + hours;
+    if (total >= 24) {
+      state.dayIndex = (state.dayIndex + Math.floor(total / 24)) % 7;
+    }
+    state.timeHours = total % 24;
   }
 
   function getStoryQuestText() {
     switch (state.questStep) {
-      case 0: return 'Story: Meet a citizen or service robot (E)';
-      case 1: return 'Story: Enter any parked vehicle and drive (E)';
-      case 2: return 'Story: Visit your Home Villa and step inside (E)';
-      case 3: return `Story: Collect Golden Stars across districts (${Math.min(3, state.stars)}/3)`;
-      default: return 'Free Roam: Race at Nurburg Ring, play 5v5 Football, or drive Metro Cab!';
+      case 0: return 'Story: Meet a citizen or check ChatsApp on your Phone (P)';
+      case 1: return 'Story: Ride a car, bicycle, ship, or aircraft (E)';
+      case 2: return 'Story: Step inside a building (Auto 1st-Person View!)';
+      case 3: return `Story: Collect Golden Stars across Novaterra (${Math.min(3, state.stars)}/3)`;
+      default: return 'Free Roam: Build island cottages, fly Virtual Airlines, race Karts & explore!';
     }
   }
+
+  const ITEM_META = {
+    passport: { name: 'Republic Passport ID', desc: 'Official Novaterra ID for inter-city border checkpoints.', usable: true },
+    permit: { name: 'Building Permit', desc: 'City Hall approval to construct houses on Island Plots.', usable: false },
+    econTicket: { name: 'VA Economy Ticket', desc: 'Virtual Airlines standard flight pass (use at Counter).', usable: false },
+    vipTicket: { name: 'VA VIP First-Class Ticket', desc: 'Virtual Airlines VIP lounge flight pass.', usable: false },
+    hammer: { name: 'Carpenter Hammer', desc: 'Construction tool for building cottages on island plots.', usable: true },
+    rod: { name: 'Fishing Rod', desc: 'Cast near harbor piers, islands, or yacht deck to catch fish.', usable: true },
+    tentKit: { name: 'Camping Tent Kit', desc: 'Pitch a survival camping tent outdoors or on islands.', usable: true },
+    wood: { name: 'Wood Logs', desc: 'Harvested timber for building (Need 2 for cottage).', usable: false },
+    iron: { name: 'Iron Ore', desc: 'Sturdy metal ore for construction (Need 1 for cottage).', usable: false },
+    rubber: { name: 'Rubber Tires', desc: 'Insulation & roofing seal (Need 1 for cottage).', usable: false },
+    plastic: { name: 'Recycled Plastic', desc: 'Composite siding panels (Need 1 for cottage).', usable: false },
+    fish: { name: 'Fresh Fish', desc: 'Eat to restore Hunger +40 & Energy +15.', usable: true },
+  };
 
   function updateHud() {
     ['energy', 'mood', 'hunger'].forEach((k) => {
@@ -130,7 +202,10 @@ import { createWorld } from './src/world.js';
       $(k).style.width = `${state[k]}%`;
     });
     $('money').textContent = Math.round(state.money);
+    $('weekday').textContent = WEEKDAYS[state.dayIndex] || 'Monday';
     $('active-quest-line').textContent = getStoryQuestText();
+    const eqMeta = state.equippedItem ? ITEM_META[state.equippedItem] : null;
+    $('equipped-chip').textContent = eqMeta ? `Tool: ${eqMeta.name}` : 'Tool: None';
   }
 
   function say(text) {
@@ -140,24 +215,66 @@ import { createWorld } from './src/world.js';
     say._timer = setTimeout(() => toast.classList.remove('show'), 3400);
   }
 
-  // Ground Elevation helper including Emerald Harbor Bridge & Island
-  function surfaceHeightAt(x, z) {
-    if (x > 74 && x < 134 && Math.abs(z) < 6.0) return 0.92; // Harbor Bridge
-    if (x >= 132 && x <= 204 && Math.abs(z) <= 52) return 0.85; // Emerald Island
+  // Country-wide ground elevation including Harbor Bridge, Marina Pier, 5 Islands & 40F Skydeck
+  function surfaceHeightAt(x, z, includeSkydeck = false) {
+    if (includeSkydeck && x >= -61 && x <= -42 && z >= -60 && z <= -44) return world.elevatorSystem.topY + 0.14;
+    if (x > 98 && x < 186 && Math.abs(z) < 5.9) return 0.92; // Harbor Bridge
+    if (x >= 94 && x <= 122 && z >= 28 && z <= 42) return 0.68; // Harbor Marina Pier
+    if (x >= 170 && x <= 300 && Math.abs(z) <= 65) return 0.86; // Emerald Port Island
+    if (Math.abs(x - 460) <= 67 && Math.abs(z - 240) <= 67) return 0.82; // Sunvale Island
+    if (x >= 377 && x <= 399 && Math.abs(z - 240) <= 4.2) return 0.68; // Sunvale Pier
+    if (Math.abs(x - 520) <= 67 && Math.abs(z + 10) <= 67) return 0.82; // Sapphire Island
+    if (x >= 437 && x <= 459 && Math.abs(z + 10) <= 4.2) return 0.68; // Sapphire Pier
+    for (const isl of world.extraIslands) {
+      if (Math.abs(x - isl.cx) <= isl.half && Math.abs(z - isl.cz) <= isl.half) return 0.82;
+      const dockX = isl.cx - isl.half - 8;
+      if (Math.abs(x - dockX) <= 11.5 && Math.abs(z - isl.cz) <= 4.2) return 0.68;
+    }
     return world.getTerrainHeight(x, z);
+  }
+
+  function isWalkableLand(x, z) {
+    if (!world.isWaterAt(x, z)) return true;
+    return surfaceHeightAt(x, z, player.y > 20) > 0.3;
+  }
+
+  function findNearbyLand(x, z) {
+    const dirs = [
+      [0, 0], [3, 0], [-3, 0], [0, 3], [0, -3],
+      [6, 0], [-6, 0], [0, 6], [0, -6],
+      [8, 8], [-8, 8], [8, -8], [-8, -8],
+    ];
+    for (const [ox, oz] of dirs) {
+      const tx = x + ox;
+      const tz = z + oz;
+      if (isWalkableLand(tx, tz)) return { x: tx, z: tz, y: surfaceHeightAt(tx, tz) };
+    }
+    return null;
   }
 
   // Runtime Mode State
   let activeCar = null;
+  let activeBike = null;
+  let activeShip = null;
+  let activePlane = null;
   let activeInterior = null;
+  let entryAnim = null;
+  let elevatorRide = null; // { dir: 1 | -1 }
+  let sittingState = null;
+  let sleepAnimTimer = 0;
+  let skydiving = false;
   let near = null;
   let inDriveThru = false;
   let nearFuelStation = null;
   let nearRepairGarage = null;
   let nearRaceGrid = false;
+  let nearKartGrid = false;
   let activeNpc = null;
-  let activeWaypoint = null; // { label, x, z, color }
+  let activeWaypoint = null;
+  let activeChatId = 'maya';
 
+  let sprintToggle = false;
+  let mapZoomMode = 'local'; // 'local' | 'country'
   let camMode = 0;
   let camYaw = 0.0;
   let camPitch = 0.25;
@@ -166,7 +283,16 @@ import { createWorld } from './src/world.js';
   let needsTimer = 0;
   let cullTimer = 0;
   let driftRewardTimer = 0;
+  let skidTimer = 0;
+  let sitRewardCd = 0;
   let zenMode = false;
+
+  // 60-Second Mission Leave Auto-End Timers
+  const LEAVE_LIMIT = 60;
+  let taxiLeaveTimer = 0;
+  let raceLeaveTimer = 0;
+  let kartLeaveTimer = 0;
+  let matchLeaveTimer = 0;
 
   // === TAXI PASSENGER MISSION ===
   let taxiMission = null;
@@ -180,9 +306,10 @@ import { createWorld } from './src/world.js';
     const pickup = stops[pIdx];
     const dropoff = stops[dIdx];
     const dist = Math.hypot(dropoff.x - pickup.x, dropoff.z - pickup.z);
-    const fare = Math.round(50 + dist * 0.65);
+    const fare = Math.round(55 + dist * 0.55);
 
     taxiMission = { stage: 'pickup', pickup, dropoff, fare };
+    taxiLeaveTimer = 0;
     world.taxiPickupBeacon.group.position.set(pickup.x, surfaceHeightAt(pickup.x, pickup.z), pickup.z);
     world.taxiPickupBeacon.group.visible = true;
     world.taxiDropoffBeacon.group.visible = false;
@@ -196,6 +323,7 @@ import { createWorld } from './src/world.js';
 
   function clearTaxiFare() {
     taxiMission = null;
+    taxiLeaveTimer = 0;
     world.taxiPickupBeacon.group.visible = false;
     world.taxiDropoffBeacon.group.visible = false;
     world.taxiPassengerNpc.group.visible = false;
@@ -208,12 +336,12 @@ import { createWorld } from './src/world.js';
     active: false,
     lap: 1,
     totalLaps: 2,
-    sector: 0, // 0..3 progress around curve
+    sector: 0,
     timer: 0,
     lastProgress: 0.06,
   };
 
-  function getCurveProgress(x, z) {
+  function getCurveInfo(x, z) {
     let bestT = 0;
     let bestD2 = Infinity;
     const steps = 60;
@@ -226,18 +354,21 @@ import { createWorld } from './src/world.js';
         bestT = t;
       }
     }
-    return bestT;
+    return { t: bestT, dist: Math.sqrt(bestD2) };
   }
 
   function startNurburgRace() {
     if (!activeCar) {
-      // Auto-place player inside Apex Track GT if on foot!
       const raceCar = world.cars.find((c) => c.variant === 'f1') || world.cars[0];
       activeCar = raceCar;
       raceCar.occupied = true;
       player.group.visible = false;
       $('drive-hud').classList.remove('hidden');
       $('car-btns').classList.remove('hidden');
+      $('btn-sprint').classList.add('hidden');
+      $('nitro-row').classList.remove('hidden');
+      $('alt-row').classList.add('hidden');
+      $('speed-unit').textContent = 'KM/H';
     }
     const sp = world.raceStartPos;
     activeCar.x = sp.x;
@@ -258,40 +389,397 @@ import { createWorld } from './src/world.js';
     raceState.sector = 0;
     raceState.timer = 0;
     raceState.lastProgress = 0.06;
+    raceLeaveTimer = 0;
     raceHudEl.classList.remove('hidden');
     sound.playRaceBeep(true);
     say('Nurburg Apex Ring GP Started! Complete 2 laps!');
+  }
+
+  // === APEX GO-KARTING ARENA 3-LAP RACE STATE ===
+  const kartHudEl = $('kart-hud');
+  const kartState = {
+    active: false,
+    lap: 1,
+    totalLaps: 3,
+    sector: 0,
+    timer: 0,
+    lastProgress: 0.01,
+  };
+
+  function getKartCurveInfo(x, z) {
+    let bestT = 0;
+    let bestD2 = Infinity;
+    const steps = 44;
+    for (let i = 0; i < steps; i++) {
+      const t = i / steps;
+      const p = world.kartCurve.getPointAt(t);
+      const d2 = (x - p.x) ** 2 + (z - p.z) ** 2;
+      if (d2 < bestD2) {
+        bestD2 = d2;
+        bestT = t;
+      }
+    }
+    return { t: bestT, dist: Math.sqrt(bestD2) };
+  }
+
+  function startKartRace() {
+    if (!activeCar || activeCar.variant !== 'kart') {
+      if (activeCar) { activeCar.occupied = false; activeCar = null; }
+      const kart = world.cars.find((c) => c.variant === 'kart') || world.cars[0];
+      activeCar = kart;
+      kart.occupied = true;
+      player.group.visible = false;
+      $('drive-hud').classList.remove('hidden');
+      $('car-btns').classList.remove('hidden');
+      $('plane-btns').classList.add('hidden');
+      $('bike-btns').classList.add('hidden');
+      $('ship-btns').classList.add('hidden');
+      $('btn-sprint').classList.add('hidden');
+      $('nitro-row').classList.remove('hidden');
+      $('alt-row').classList.add('hidden');
+      $('speed-unit').textContent = 'KM/H';
+    }
+    activeCar.x = -118;
+    activeCar.z = 126;
+    activeCar.y = surfaceHeightAt(-118, 126);
+    activeCar.speed = 0;
+    activeCar.fuel = 100;
+    activeCar.health = 100;
+    activeCar.heading = -Math.PI / 2;
+
+    world.kartRivals.forEach((kr, i) => {
+      kr.t = 0.04 - i * 0.015;
+      kr.lap = 1;
+    });
+
+    kartState.active = true;
+    kartState.lap = 1;
+    kartState.sector = 0;
+    kartState.timer = 0;
+    kartState.lastProgress = 0.01;
+    kartLeaveTimer = 0;
+    kartHudEl.classList.remove('hidden');
+    sound.playRaceBeep(true);
+    say('Apex Go-Karting 3-Lap Race Started!');
   }
 
   // === APEX ARENA 5v5 FOOTBALL MATCH STATE ===
   const matchHudEl = $('match-hud');
   const matchState = {
     active: false,
+    joined: false,
     blue: 0,
     red: 0,
   };
 
-  function updateMatchHudText() {
-    matchHudEl.textContent = `Apex Arena 5v5 · Blue ${matchState.blue} - ${matchState.red} Red (First to 3)`;
+  function updateMatchHudText(countdownSec = null) {
+    if (countdownSec !== null) {
+      matchHudEl.textContent = `Left Pitch · Auto-ending in ${countdownSec}s (Blue ${matchState.blue} - ${matchState.red} Red)`;
+    } else {
+      matchHudEl.textContent = `Apex Arena 5v5 · Blue ${matchState.blue} - ${matchState.red} Red (First to 3)`;
+    }
   }
 
   function kickFootball() {
-    if (activeCar || activeInterior) return;
+    if (activeCar || activePlane || activeInterior || sittingState) return;
     const ball = world.stadium.ball;
     const dist = Math.hypot(ball.position.x - player.x, ball.position.z - player.z);
-    if (dist < 2.8) {
+    if (dist < 2.9) {
       const fx = Math.sin(player.heading);
       const fz = Math.cos(player.heading);
-      // Direct kick via world update hook: nudge ball directly into stadium goal direction / player heading
       ball.position.x += fx * 0.4;
       ball.position.z += fz * 0.4;
-      // Inject velocity via custom impulse property
       world.stadium.ball.userData.kickImpulse = { vx: fx * 19, vz: fz * 19 };
       sound.playKick();
     }
   }
 
-  // === MODALS & SUB-MENUS ===
+  // === PHONE CHATSAAP, PASSPORT, INVENTORY, CITY HALL & VIRTUAL AIRLINES MODALS ===
+  const CONTACTS = [
+    { id: 'maya', name: 'Maya', role: 'Architect' },
+    { id: 'liam', name: 'Liam', role: 'Photographer' },
+    { id: 'elena', name: 'Elena', role: 'Musician' },
+    { id: 'noah', name: 'Noah', role: 'Pilot' },
+    { id: 'sophia', name: 'Sophia', role: 'Tech Lead' },
+  ];
+
+  function renderChatsApp() {
+    const cList = $('chat-contacts');
+    const thread = $('chat-messages');
+    if (!cList || !thread) return;
+    cList.innerHTML = '';
+    for (const ct of CONTACTS) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `chat-contact-btn${ct.id === activeChatId ? ' active' : ''}`;
+      btn.innerHTML = `<b>${ct.name}</b><small>${ct.role}</small>`;
+      btn.onclick = () => { activeChatId = ct.id; renderChatsApp(); };
+      cList.appendChild(btn);
+    }
+    const peer = CONTACTS.find((c) => c.id === activeChatId) || CONTACTS[0];
+    $('chat-peer-name').textContent = peer.name;
+    $('chat-peer-status').textContent = `Online · ${peer.role}`;
+    thread.innerHTML = '';
+    const msgs = state.chats[activeChatId] || [];
+    for (const m of msgs) {
+      const div = document.createElement('div');
+      div.className = `chat-bubble ${m.from === 'me' ? 'me' : 'them'}`;
+      div.textContent = m.text;
+      thread.appendChild(div);
+    }
+    thread.scrollTop = thread.scrollHeight;
+  }
+
+  function generateChatReply(peerId, userText) {
+    const lower = userText.toLowerCase();
+    if (lower.includes('kart')) return 'Apex Karting Arena is right by Sports Highway! Grab the #1 Turbo Kart and let us race 3 laps!';
+    if (lower.includes('island') || lower.includes('ship') || lower.includes('boat') || lower.includes('sail')) {
+      return 'Head to Harbor Marina Pier east of downtown — board a Yacht and sail to Palm Breeze, Timber Isle, or Coral Atoll!';
+    }
+    if (lower.includes('where')) return `I am hanging out near ${world.getDistrictName(player.x, player.z)}! Meet me soon.`;
+    if (lower.includes('permit') || lower.includes('house') || lower.includes('build')) {
+      return 'Visit Novaterra City Hall to pick up a Building Permit, then gather Wood, Iron, Rubber & Plastic to build an Island Cottage!';
+    }
+    if (lower.includes('fly') || lower.includes('plane') || lower.includes('ticket')) {
+      return 'Virtual Airlines counters sell Economy ($45) & VIP ($110) tickets to all 15 cities!';
+    }
+    const map = {
+      maya: 'Sounds awesome! Remember buildings automatically switch to 1st-person view inside.',
+      liam: 'Count me in! Have you tried catching Fresh Fish off the Marina Pier yet?',
+      elena: 'Nice! Ping me after you hit the 40F Skydeck on the Grand Skyscraper.',
+      noah: 'Clear skies across all 15 cities today — fly safe!',
+      sophia: 'Keep your Republic Passport handy at city borders for instant barrier clearance.',
+    };
+    return map[peerId] || 'See you around Novaterra!';
+  }
+
+  function sendChatMessage(text) {
+    const clean = (text || '').trim();
+    if (!clean) return;
+    if (!state.chats[activeChatId]) state.chats[activeChatId] = [];
+    state.chats[activeChatId].push({ from: 'me', text: clean });
+    state.chats[activeChatId].push({ from: 'them', text: generateChatReply(activeChatId, clean) });
+    if (state.chats[activeChatId].length > 24) {
+      state.chats[activeChatId] = state.chats[activeChatId].slice(-24);
+    }
+    state.mood = clamp100(state.mood + 6);
+    if (state.questStep === 0) {
+      state.questStep = 1;
+      state.money += 40;
+      say('First social message sent (+$40)! Try driving, cycling, or sailing next.');
+    }
+    sound.playBeep(true);
+    updateHud();
+    save();
+    renderChatsApp();
+  }
+
+  function syncPassportUI() {
+    $('pass-gender').textContent = state.gender === 'female' ? 'Female' : 'Male';
+    $('pass-permit').textContent = state.inv.permit > 0 ? 'Approved Active' : 'Not Issued';
+    $('pass-tickets').textContent = `${state.inv.econTicket} Econ · ${state.inv.vipTicket} VIP`;
+  }
+
+  function renderInventoryModal() {
+    const grid = $('inv-grid');
+    if (!grid) return;
+    grid.innerHTML = '';
+    Object.keys(ITEM_META).forEach((key) => {
+      const meta = ITEM_META[key];
+      const qty = state.inv[key] || 0;
+      const card = document.createElement('div');
+      const isEq = state.equippedItem === key;
+      card.className = `inv-card${isEq ? ' equipped' : ''}`;
+      let btnLabel = 'Select Tool';
+      if (key === 'fish') btnLabel = qty > 0 ? 'Eat Fish' : 'Empty';
+      else if (key === 'tentKit') btnLabel = qty > 0 ? 'Pitch Tent Here' : 'Empty';
+      else if (key === 'rod') btnLabel = 'Cast / Equip';
+      else if (key === 'passport') btnLabel = 'Show ID';
+      else if (meta.usable) btnLabel = isEq ? 'Unequip' : 'Equip';
+      else btnLabel = 'Material / Pass';
+
+      card.innerHTML = `
+        <div class="inv-card-top">
+          <b>${meta.name}</b>
+          <span class="inv-qty">x${qty}</span>
+        </div>
+        <div class="inv-desc">${meta.desc}</div>
+        ${meta.usable ? `<button type="button" class="app-btn small-btn" ${qty <= 0 ? 'disabled' : ''}>${btnLabel}</button>` : ''}
+      `;
+      const actBtn = card.querySelector('button');
+      if (actBtn) {
+        actBtn.onclick = () => { unlockAudioOnce(); useInventoryItem(key); };
+      }
+      grid.appendChild(card);
+    });
+  }
+
+  function pitchTentAt(x, y, z, rotY, addSave = true) {
+    const tentMesh = models.createTent(x, z, rotY);
+    tentMesh.position.y = y;
+    scene.add(tentMesh);
+    world.tents.push({ x, y, z, group: tentMesh });
+    world.outsidePlaces.push({ name: 'Sleep in Camping Tent / Rest', x, z: z + 1.8, r: 3.4, type: 'tent_camp' });
+    if (addSave) {
+      state.pitchedTents.push({ x: Number(x.toFixed(1)), y: Number(y.toFixed(2)), z: Number(z.toFixed(1)), rotY: Number(rotY.toFixed(2)) });
+      save();
+    }
+  }
+
+  function buildHouseAtPlot(plot, fromSave = false) {
+    if (!plot || plot.built) return;
+    plot.built = true;
+    const ch = models.createCustomHouse({ x: plot.x, y: plot.y, z: plot.z });
+    scene.add(ch.group);
+    world.zIslands.colliders.push(ch.bounds);
+    world.outsidePlaces.push({ name: `Rest at ${plot.id.replace('_', ' ')} Cottage`, x: plot.x, z: plot.z + 4.4, r: 3.4, type: 'tent_camp' });
+    if (!fromSave) {
+      if (!state.builtPlots.includes(plot.id)) state.builtPlots.push(plot.id);
+      save();
+    }
+  }
+
+  function tryCatchFish() {
+    if (state.inv.rod <= 0) { say('You need a Fishing Rod in your backpack!'); return; }
+    const nearWaterSpot = activeShip || world.isWaterAt(player.x + Math.sin(player.heading) * 4, player.z + Math.cos(player.heading) * 4) || world.fishingSpots.some((fs) => Math.hypot(player.x - fs.x, player.z - fs.z) < 7);
+    if (!nearWaterSpot) {
+      say('Walk to a Harbor Dock, Island Beach, or board a Yacht to fish!');
+      return;
+    }
+    sound.playSplash();
+    state.inv.fish = (state.inv.fish || 0) + 1;
+    state.mood = clamp100(state.mood + 10);
+    say(`Caught a Fresh Fish! (In Bag: x${state.inv.fish})`);
+    updateHud();
+    save();
+  }
+
+  function useInventoryItem(key) {
+    const qty = state.inv[key] || 0;
+    if (qty <= 0) return;
+    if (key === 'fish') {
+      state.inv.fish -= 1;
+      state.hunger = clamp100(state.hunger + 40);
+      state.energy = clamp100(state.energy + 15);
+      sound.playCoin();
+      say('Ate Fresh Fish! Hunger +40, Energy +15');
+      renderInventoryModal();
+      updateHud();
+      save();
+      return;
+    }
+    if (key === 'passport') {
+      closeAllModals();
+      $('phone-modal').classList.remove('hidden');
+      switchPhoneTab('passport');
+      return;
+    }
+    if (key === 'tentKit') {
+      if (activeCar || activePlane || activeShip || activeInterior || world.isWaterAt(player.x, player.z)) {
+        say('Step onto solid island or park ground outside to pitch a camping tent!');
+        return;
+      }
+      state.inv.tentKit -= 1;
+      pitchTentAt(player.x + Math.sin(player.heading) * 2.8, player.y, player.z + Math.cos(player.heading) * 2.8, player.heading, true);
+      sound.playHammer();
+      closeAllModals();
+      say('Pitched your Camping Tent! Press E near it anytime to rest.');
+      updateHud();
+      return;
+    }
+    if (key === 'rod') {
+      state.equippedItem = 'rod';
+      updateHud();
+      closeAllModals();
+      tryCatchFish();
+      return;
+    }
+    state.equippedItem = state.equippedItem === key ? null : key;
+    updateHud();
+    renderInventoryModal();
+    say(state.equippedItem ? `Equipped ${ITEM_META[key].name}` : 'Tool unequipped.');
+  }
+
+  function renderAirlineModal() {
+    $('airline-owned-line').textContent = `Owned Tickets: ${state.inv.econTicket} Economy · ${state.inv.vipTicket} VIP First-Class`;
+    const grid = $('airline-dest-grid');
+    if (!grid) return;
+    grid.innerHTML = '';
+    for (const city of world.cities) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'city-btn';
+      btn.innerHTML = `<span style="display:flex;align-items:center;gap:7px;"><i class="city-dot" style="background:${city.color}"></i><b>${city.name}</b></span><small>Fly</small>`;
+      btn.onclick = () => {
+        unlockAudioOnce();
+        if (state.inv.vipTicket > 0) {
+          state.inv.vipTicket -= 1;
+          state.mood = clamp100(state.mood + 35);
+          state.energy = clamp100(state.energy + 25);
+          sound.playStunt();
+          warpTo(city.cx, city.cz - 14, `Virtual Airlines VIP Flight landed in ${city.name}! (Mood +35, Energy +25)`);
+        } else if (state.inv.econTicket > 0) {
+          state.inv.econTicket -= 1;
+          sound.playBeep(true);
+          warpTo(city.cx, city.cz - 14, `Virtual Airlines Economy Flight arrived in ${city.name}!`);
+        } else {
+          say('Buy an Economy ($45) or VIP ($110) ticket above first!');
+          return;
+        }
+        updateHud();
+        save();
+      };
+      grid.appendChild(btn);
+    }
+  }
+
+  function syncCityHallModal() {
+    $('ch-pass-status').textContent = 'Republic Passport Verified (NVR-88421)';
+    const btn = $('btn-buy-permit');
+    if (state.inv.permit > 0) {
+      btn.textContent = 'Permit Active';
+      btn.disabled = true;
+    } else {
+      btn.textContent = 'Apply Permit ($60)';
+      btn.disabled = false;
+    }
+  }
+
+  function switchPhoneTab(tab) {
+    document.querySelectorAll('[data-phone-tab]').forEach((b) => {
+      b.classList.toggle('active', b.getAttribute('data-phone-tab') === tab);
+    });
+    $('phone-tab-chatsapp').classList.toggle('hidden', tab !== 'chatsapp');
+    $('phone-tab-passport').classList.toggle('hidden', tab !== 'passport');
+    if (tab === 'chatsapp') renderChatsApp();
+    else syncPassportUI();
+  }
+
+  function buildCityDirectory() {
+    const dir = $('city-directory');
+    if (!dir) return;
+    dir.innerHTML = '';
+    for (const city of world.cities) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'city-btn';
+      btn.innerHTML = `<span style="display:flex;align-items:center;gap:7px;"><i class="city-dot" style="background:${city.color}"></i><b>${city.name}</b></span><small>GPS</small>`;
+      btn.addEventListener('click', () => {
+        unlockAudioOnce();
+        activeWaypoint = { label: city.name, x: city.cx, z: city.cz, color: city.color };
+        let tx = city.cx;
+        let tz = city.cz - 14;
+        if (city.id === 'timberpeak') { tx = 0; tz = -96; }
+        else if (city.id === 'skyport') { tx = 256; tz = -245; }
+        else if (city.id === 'nurburg') { tx = world.raceStartPos.x; tz = world.raceStartPos.z; }
+        else if (city.id === 'sports') { tx = 0; tz = 196; }
+        else if (city.id === 'emerald') { tx = 225; tz = -12; }
+        warpTo(tx, tz, `Arrived at ${city.name}!`, !!activeCar);
+      });
+      dir.appendChild(btn);
+    }
+  }
+
   function closeAllModals() {
     $('drivethru-panel').classList.add('hidden');
     $('clothes-panel').classList.add('hidden');
@@ -299,29 +787,48 @@ import { createWorld } from './src/world.js';
     $('npc-panel').classList.add('hidden');
     $('missions-modal').classList.add('hidden');
     $('settings-modal').classList.add('hidden');
+    $('phone-modal').classList.add('hidden');
+    $('inventory-modal').classList.add('hidden');
+    $('airline-modal').classList.add('hidden');
+    $('cityhall-modal').classList.add('hidden');
     activeNpc = null;
+  }
+
+  function togglePhoneModal() {
+    const el = $('phone-modal');
+    const opening = el.classList.contains('hidden');
+    closeAllModals();
+    if (opening) {
+      el.classList.remove('hidden');
+      renderChatsApp();
+      syncPassportUI();
+    }
+  }
+
+  function toggleInventoryModal() {
+    const el = $('inventory-modal');
+    const opening = el.classList.contains('hidden');
+    closeAllModals();
+    if (opening) {
+      el.classList.remove('hidden');
+      renderInventoryModal();
+    }
   }
 
   function toggleMissionsModal() {
     const el = $('missions-modal');
     const opening = el.classList.contains('hidden');
-    if (opening) {
-      $('settings-modal').classList.add('hidden');
-      el.classList.remove('hidden');
-    } else {
-      el.classList.add('hidden');
-    }
+    closeAllModals();
+    if (opening) el.classList.remove('hidden');
   }
 
   function toggleSettingsModal() {
     const el = $('settings-modal');
     const opening = el.classList.contains('hidden');
+    closeAllModals();
     if (opening) {
-      $('missions-modal').classList.add('hidden');
       syncSettingsUI();
       el.classList.remove('hidden');
-    } else {
-      el.classList.add('hidden');
     }
   }
 
@@ -334,10 +841,88 @@ import { createWorld } from './src/world.js';
     $('btn-audio').textContent = sound.muted ? 'Sound: Off' : 'Sound: On';
   }
 
+  function syncSprintUI() {
+    const btn = $('btn-sprint');
+    const active = sprintToggle || !!keys.shift;
+    btn.classList.toggle('active', sprintToggle);
+    btn.textContent = sprintToggle ? 'Sprint: On (R)' : (active ? 'Sprint: Running' : 'Sprint: Off (R)');
+  }
+
+  function toggleSprint() {
+    sprintToggle = !sprintToggle;
+    syncSprintUI();
+    say(sprintToggle ? 'Sprint mode enabled! (Fast Run)' : 'Walking pace restored.');
+  }
+
+  function toggleMapZoom() {
+    mapZoomMode = mapZoomMode === 'local' ? 'country' : 'local';
+    const btn = $('btn-map-zoom');
+    btn.textContent = mapZoomMode === 'country' ? 'Country' : 'Local';
+    btn.classList.toggle('country', mapZoomMode === 'country');
+    drawMinimap();
+  }
+
+  $('btn-phone').onclick = () => { unlockAudioOnce(); togglePhoneModal(); };
+  $('btn-close-phone').onclick = () => $('phone-modal').classList.add('hidden');
+  $('btn-inventory').onclick = () => { unlockAudioOnce(); toggleInventoryModal(); };
+  $('equipped-chip').onclick = () => { unlockAudioOnce(); toggleInventoryModal(); };
+  $('btn-close-inventory').onclick = () => $('inventory-modal').classList.add('hidden');
+  $('btn-close-airline').onclick = () => $('airline-modal').classList.add('hidden');
+  $('btn-close-cityhall').onclick = () => $('cityhall-modal').classList.add('hidden');
   $('btn-missions').onclick = () => { unlockAudioOnce(); toggleMissionsModal(); };
   $('btn-close-missions').onclick = () => $('missions-modal').classList.add('hidden');
   $('btn-settings').onclick = () => { unlockAudioOnce(); toggleSettingsModal(); };
   $('btn-close-settings').onclick = () => $('settings-modal').classList.add('hidden');
+  $('btn-map-zoom').onclick = () => { unlockAudioOnce(); toggleMapZoom(); };
+  $('btn-sprint').onclick = () => { unlockAudioOnce(); toggleSprint(); };
+
+  document.querySelectorAll('[data-phone-tab]').forEach((b) => {
+    b.addEventListener('click', () => { unlockAudioOnce(); switchPhoneTab(b.getAttribute('data-phone-tab')); });
+  });
+  document.querySelectorAll('[data-quick]').forEach((b) => {
+    b.addEventListener('click', () => { unlockAudioOnce(); sendChatMessage(b.getAttribute('data-quick')); });
+  });
+  $('chat-form').addEventListener('submit', (e) => {
+    e.preventDefault();
+    unlockAudioOnce();
+    sendChatMessage($('chat-input').value);
+    $('chat-input').value = '';
+  });
+
+  $('btn-buy-econ').onclick = () => {
+    unlockAudioOnce();
+    if (state.money < 45) { say('You need $45 for an Economy Ticket.'); return; }
+    state.money -= 45;
+    state.inv.econTicket += 1;
+    sound.playCoin();
+    say('Purchased Virtual Airlines Economy Ticket!');
+    renderAirlineModal();
+    updateHud();
+    save();
+  };
+  $('btn-buy-vip').onclick = () => {
+    unlockAudioOnce();
+    if (state.money < 110) { say('You need $110 for a VIP Ticket.'); return; }
+    state.money -= 110;
+    state.inv.vipTicket += 1;
+    sound.playStunt();
+    say('Purchased Virtual Airlines VIP First-Class Ticket!');
+    renderAirlineModal();
+    updateHud();
+    save();
+  };
+  $('btn-buy-permit').onclick = () => {
+    unlockAudioOnce();
+    if (state.inv.permit > 0) return;
+    if (state.money < 60) { say('You need $60 for the City Hall Building Permit.'); return; }
+    state.money -= 60;
+    state.inv.permit = 1;
+    sound.playCoin();
+    say('Approved! Building Permit added to your Pocket Bag.');
+    syncCityHallModal();
+    updateHud();
+    save();
+  };
 
   document.querySelectorAll('[data-gender]').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -362,12 +947,35 @@ import { createWorld } from './src/world.js';
     });
   });
 
-  // Mission Quick Navigation / Waypoint Handlers
   function warpTo(x, z, msg, bringCar = false) {
     closeAllModals();
+    sittingState = null;
+    entryAnim = null;
+    elevatorRide = null;
+    skydiving = false;
+    player.parachuteGroup.visible = false;
+    models.setCharacterPose(player, 'stand');
     if (activeInterior) {
       activeInterior = null;
+      player.group.visible = true;
     }
+    if (activeBike) { activeBike.occupied = false; activeBike = null; $('bike-btns').classList.add('hidden'); }
+    if (activeShip) { activeShip.occupied = false; activeShip = null; $('ship-btns').classList.add('hidden'); sound.updateBoat(false, 0); }
+
+    if (activePlane) {
+      activePlane.occupied = false;
+      activePlane.speed = 0;
+      activePlane = null;
+      $('plane-btns').classList.add('hidden');
+      $('drive-hud').classList.add('hidden');
+      $('alt-row').classList.add('hidden');
+      $('nitro-row').classList.remove('hidden');
+      $('speed-unit').textContent = 'KM/H';
+      $('btn-sprint').classList.remove('hidden');
+      player.group.visible = true;
+      sound.updateFlight(false, 0, false);
+    }
+
     transitionFade(() => {
       const y = surfaceHeightAt(x, z);
       if (activeCar && bringCar) {
@@ -383,7 +991,9 @@ import { createWorld } from './src/world.js';
           activeCar = null;
           $('drive-hud').classList.add('hidden');
           $('car-btns').classList.add('hidden');
+          $('btn-sprint').classList.remove('hidden');
           player.group.visible = true;
+          sound.updateDriving(false, 0, false, false);
         }
         player.x = x;
         player.z = z;
@@ -391,6 +1001,7 @@ import { createWorld } from './src/world.js';
         player.group.position.set(x, y, z);
       }
       camPos.set(x, y + 6, z + 11);
+      world.updateCulling(x, z, state.renderDist);
       say(msg);
     });
   }
@@ -399,7 +1010,22 @@ import { createWorld } from './src/world.js';
     btn.addEventListener('click', () => {
       unlockAudioOnce();
       const target = btn.getAttribute('data-mission-go');
-      if (target === 'taxi') {
+      if (target === 'kart') {
+        activeWaypoint = { label: 'Apex Karting Arena', x: -116, z: 126, color: '#ef4444' };
+        warpTo(-115, 126, 'Welcome to Apex Go-Karting Arena! Press E to hop in a Kart or start racing!');
+      } else if (target === 'marina') {
+        activeWaypoint = { label: 'Harbor Yacht Marina', x: 118, z: 35, color: '#0ea5e9' };
+        warpTo(106, 35, 'Arrived at Harbor Marina Pier! Board a Yacht (E) or Fish off the dock!');
+      } else if (target === 'skyscraper') {
+        activeWaypoint = { label: 'Novaterra Grand Skyscraper', x: -44.6, z: -52, color: '#f59e0b' };
+        warpTo(-44.6, -48, 'At Novaterra Grand Skyscraper! Enter Lobby or Ride the 40F Glass Elevator (E)!');
+      } else if (target === 'cityhall') {
+        activeWaypoint = { label: 'Novaterra City Hall', x: 18, z: -44, color: '#60a5fa' };
+        warpTo(16, -42, 'Outside Novaterra City Hall & Virtual Airlines Kiosk! Press E to apply for Permits or Tickets!');
+      } else if (target === 'airport') {
+        activeWaypoint = { label: 'Skyport Airport', x: 280, z: -245, color: '#38bdf8' };
+        warpTo(260, -245, 'Welcome to Skyport International! Walk to Virtual Airlines Counter or fly a plane (E)!');
+      } else if (target === 'taxi') {
         const cab = world.cars.find((c) => c.variant === 'taxi');
         if (cab) {
           activeWaypoint = { label: 'Metro Cab', x: cab.x, z: cab.z, color: '#facc15' };
@@ -409,20 +1035,8 @@ import { createWorld } from './src/world.js';
         activeWaypoint = { label: 'Nurburg Grid', x: world.raceStartPos.x, z: world.raceStartPos.z, color: '#ef4444' };
         warpTo(world.raceStartPos.x, world.raceStartPos.z, 'Arrived at Nurburg Apex Ring Start Grid! Press E to race!', true);
       } else if (target === 'stadium') {
-        activeWaypoint = { label: 'Apex Arena 5v5', x: 55, z: 112, color: '#34d399' };
-        warpTo(55, 101, 'Welcome to Apex Arena 5v5! Walk onto the pitch and press Space to shoot!');
-      } else if (target === 'mountain') {
-        activeWaypoint = { label: 'Timberpeak Summit', x: -12, z: -176, color: '#f8fafc' };
-        $('missions-modal').classList.add('hidden');
-        say('Waypoint set to Timberpeak Summit (North Mountain Highway)!');
-      } else if (target === 'cinema') {
-        activeWaypoint = { label: 'Starlight Cinema', x: -18, z: 46, color: '#c084fc' };
-        $('missions-modal').classList.add('hidden');
-        say('Waypoint set to Starlight Cinema in South Novaterra!');
-      } else if (target === 'service') {
-        activeWaypoint = { label: 'VoltFuel & Repair', x: 52, z: -50, color: '#22c55e' };
-        $('missions-modal').classList.add('hidden');
-        say('Waypoint set to VoltFuel Station (North-East) and MechBot Repair (South)!');
+        activeWaypoint = { label: 'Apex Arena 5v5', x: 0, z: 225, color: '#34d399' };
+        warpTo(0, 198, 'Welcome to Apex Arena 5v5! Step onto the pitch and press Space to shoot!');
       }
     });
   });
@@ -524,12 +1138,12 @@ import { createWorld } from './src/world.js';
         say(`Helped ${activeNpc.npcName} with a local task! (+$20)`);
       } else if (mode === 'tip') {
         state.mood = clamp100(state.mood + 8);
-        say(`${activeNpc.npcName}: Try Nurburg Apex Ring in the West or 5v5 Football in Apex Arena!`);
+        say(`${activeNpc.npcName}: Fly jets at Skyport Aero or race F1 cars at Nurburg Apex Ring!`);
       }
       if (state.questStep === 0) {
         state.questStep = 1;
         state.money += 50;
-        say('First contact complete (+$50)! Now hop into any parked vehicle.');
+        say('First contact complete (+$50)! Now enter any vehicle or airplane.');
       }
       $('npc-panel').classList.add('hidden');
       activeNpc = null;
@@ -540,19 +1154,29 @@ import { createWorld } from './src/world.js';
 
   // === KEYBOARD & TOUCH INPUT ===
   const keys = {};
-  const touchFlags = { nitro: false, drift: false };
+  const touchFlags = { nitro: false, drift: false, climb: false, descend: false, boost: false };
 
   function unlockAudioOnce() {
     sound.unlock();
   }
 
   window.addEventListener('keydown', (e) => {
+    const activeEl = document.activeElement;
+    if (activeEl && (activeEl.tagName === 'INPUT' || activeEl.tagName === 'TEXTAREA')) {
+      if (e.key === 'Escape') { activeEl.blur(); closeAllModals(); }
+      return;
+    }
     unlockAudioOnce();
     const k = e.key.toLowerCase();
     keys[k] = true;
+    if (k === 'shift' && !activeCar && !activePlane && !activeBike && !activeShip) syncSprintUI();
+    if (k === 'p') { togglePhoneModal(); return; }
+    if (k === 'i') { toggleInventoryModal(); return; }
     if (k === 'm') { toggleMissionsModal(); return; }
+    if (k === 'g') { toggleMapZoom(); return; }
+    if (k === 'r' && !activeCar && !activePlane && !activeBike && !activeShip) { toggleSprint(); return; }
     if (k === 'escape') {
-      const anySub = !['missions-modal', 'clothes-panel', 'cinema-panel', 'npc-panel'].every((id) => $(id).classList.contains('hidden'));
+      const anySub = !['missions-modal', 'phone-modal', 'inventory-modal', 'airline-modal', 'cityhall-modal', 'clothes-panel', 'cinema-panel', 'npc-panel'].every((id) => $(id).classList.contains('hidden'));
       if (anySub) closeAllModals();
       else toggleSettingsModal();
       return;
@@ -561,7 +1185,7 @@ import { createWorld } from './src/world.js';
       if (inDriveThru && activeCar) orderDriveThru('burger');
       else interact();
     }
-    if (k === ' ' && !activeCar && matchState.active) {
+    if (k === ' ' && !activeCar && !activePlane && !activeBike && !activeShip && matchState.active) {
       e.preventDefault();
       kickFootball();
     }
@@ -572,6 +1196,7 @@ import { createWorld } from './src/world.js';
     }
     if (k === 'h') {
       if (activeCar) sound.playHorn();
+      else if (activeBike) sound.playBell();
       else toggleZenMode();
     }
     if (k === 'c') cycleCamera();
@@ -579,7 +1204,9 @@ import { createWorld } from './src/world.js';
   });
 
   window.addEventListener('keyup', (e) => {
-    keys[e.key.toLowerCase()] = false;
+    const k = e.key.toLowerCase();
+    keys[k] = false;
+    if (k === 'shift' && !activeCar && !activePlane && !activeBike && !activeShip) syncSprintUI();
   });
 
   function toggleZenMode() {
@@ -589,8 +1216,12 @@ import { createWorld } from './src/world.js';
   }
 
   function cycleCamera() {
+    if (activeInterior) {
+      say('First-Person View active automatically indoors.');
+      return;
+    }
     camMode = (camMode + 1) % 3;
-    const names = ['Standard Follow Camera', 'Close Action Camera', 'Top-Down City Camera'];
+    const names = ['Standard Follow Camera', 'Close Action Camera', 'Top-Down Overview Camera'];
     say(names[camMode]);
   }
 
@@ -601,8 +1232,9 @@ import { createWorld } from './src/world.js';
   }
 
   function advanceTime(hours) {
-    state.timeHours = (state.timeHours + hours) % 24;
-    say(`Time: ${world.getPeriodName(state.timeHours)}`);
+    addGameHours(hours);
+    say(`${WEEKDAYS[state.dayIndex]} · ${world.getPeriodName(state.timeHours)}`);
+    updateHud();
     save();
   }
 
@@ -612,6 +1244,8 @@ import { createWorld } from './src/world.js';
   $('btn-hud').onclick = toggleZenMode;
   $('hud-restore').onclick = toggleZenMode;
   $('btn-kick').onclick = () => { unlockAudioOnce(); kickFootball(); };
+  $('btn-bell').onclick = () => { unlockAudioOnce(); sound.playBell(); };
+  $('btn-ship-fish').onclick = () => { unlockAudioOnce(); tryCatchFish(); };
   $('action').onclick = () => {
     unlockAudioOnce();
     if (inDriveThru && activeCar) orderDriveThru('burger');
@@ -620,6 +1254,7 @@ import { createWorld } from './src/world.js';
 
   $('btn-horn').onclick = () => { unlockAudioOnce(); sound.playHorn(); };
   const bindHold = (el, flag) => {
+    if (!el) return;
     el.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); unlockAudioOnce(); touchFlags[flag] = true; });
     el.addEventListener('pointerup', () => { touchFlags[flag] = false; });
     el.addEventListener('pointercancel', () => { touchFlags[flag] = false; });
@@ -627,6 +1262,9 @@ import { createWorld } from './src/world.js';
   };
   bindHold($('btn-nitro'), 'nitro');
   bindHold($('btn-drift'), 'drift');
+  bindHold($('btn-climb'), 'climb');
+  bindHold($('btn-descend'), 'descend');
+  bindHold($('btn-jet-boost'), 'boost');
 
   // === HIGH-PRECISION VIRTUAL JOYSTICK ===
   const joy = { x: 0, y: 0 };
@@ -707,6 +1345,8 @@ import { createWorld } from './src/world.js';
     const zone = world.interiors[key];
     if (!zone) return;
     closeAllModals();
+    sittingState = null;
+    models.setCharacterPose(player, 'stand');
     transitionFade(() => {
       activeInterior = { key, zone, exitReturnPos: exitReturnPos.clone() };
       player.x = zone.spawnPos.x;
@@ -714,16 +1354,26 @@ import { createWorld } from './src/world.js';
       player.y = 0;
       player.heading = Math.PI;
       player.group.position.set(player.x, 0, player.z);
+      player.group.visible = false; // Automatic 1st-Person Interior Camera!
       camYaw = 0;
-      camPos.set(player.x, 4.2, player.z + 5.5);
-      camLook.set(player.x, 1.3, player.z);
+      camPitch = 0.16;
+      camPos.set(player.x, 1.66, player.z);
+      camLook.set(player.x, 1.66, player.z - 8);
       if (key === 'home' && state.questStep === 2) {
         state.questStep = 3;
         state.money += 50;
-        say('Welcome Home! (+$50) Now collect 3 Golden Stars across the city.');
+        say('First-Person View Active Indoors! Welcome Home (+$50). Collect 3 Golden Stars.');
       } else {
-        const titles = { home: 'Home Villa', shop: 'FreshMart', cafe: 'Horizon Café', clothes: 'Aura Boutique', cinema: 'Starlight Cinema' };
-        say(`Entered ${titles[key] || 'Building'}`);
+        const titles = {
+          home: 'Home Villa',
+          shop: 'FreshMart',
+          cafe: 'Horizon Café',
+          clothes: 'Aura Boutique',
+          cinema: 'Starlight Cinema',
+          cityhall: 'Novaterra City Hall',
+          skyscraper: 'Grand Skyscraper Lobby',
+        };
+        say(`Entered ${titles[key] || 'Building'} (First-Person View)`);
       }
       updateHud();
       save();
@@ -733,6 +1383,8 @@ import { createWorld } from './src/world.js';
   function exitInterior() {
     if (!activeInterior) return;
     closeAllModals();
+    sittingState = null;
+    models.setCharacterPose(player, 'stand');
     const ret = activeInterior.exitReturnPos;
     transitionFade(() => {
       activeInterior = null;
@@ -740,14 +1392,218 @@ import { createWorld } from './src/world.js';
       player.z = ret.z;
       player.y = surfaceHeightAt(ret.x, ret.z);
       player.heading = 0;
+      player.group.visible = true;
       player.group.position.set(player.x, player.y, player.z);
+      camPitch = 0.25;
       camPos.set(player.x, player.y + 5, player.z + 9);
-      say('Returned to city streets.');
+      say('Exited building (3rd-Person View restored).');
     });
   }
 
+  function finishCarBoarding(car) {
+    activeCar = car;
+    car.occupied = true;
+    car.doorOpen = 0;
+    if (car.driverDoorPivot) car.driverDoorPivot.rotation.y = 0;
+    player.group.visible = false;
+    models.setCharacterPose(player, 'stand');
+    sound.playLatch();
+
+    $('drive-hud').classList.remove('hidden');
+    $('car-btns').classList.remove('hidden');
+    $('plane-btns').classList.add('hidden');
+    $('btn-sprint').classList.add('hidden');
+    $('nitro-row').classList.remove('hidden');
+    $('alt-row').classList.add('hidden');
+    $('speed-unit').textContent = 'KM/H';
+    $('action').textContent = 'Exit Car (E)';
+
+    if (state.questStep === 1) {
+      state.questStep = 2;
+      state.money += 40;
+      say(`Driving ${car.name}! (+$40) Visit Home Villa next.`);
+    } else {
+      say(`Driving ${car.name} — Shift: Nitro · Space: Drift`);
+    }
+    if (car.variant === 'taxi' && !taxiMission) startTaxiFare();
+    updateHud();
+    save();
+  }
+
+  function finishPlaneBoarding(plane) {
+    activePlane = plane;
+    plane.occupied = true;
+    player.group.visible = false;
+    models.setCharacterPose(player, 'stand');
+    sound.playLatch();
+
+    $('drive-hud').classList.remove('hidden');
+    $('car-btns').classList.add('hidden');
+    $('plane-btns').classList.remove('hidden');
+    $('btn-sprint').classList.add('hidden');
+    $('nitro-row').classList.add('hidden');
+    $('alt-row').classList.remove('hidden');
+    $('speed-unit').textContent = 'KTS';
+    $('action').textContent = 'Exit / Parachute (E)';
+
+    if (state.questStep === 1) {
+      state.questStep = 2;
+      state.money += 40;
+      updateHud();
+      save();
+    }
+    say(`Flying ${plane.name}! W: Throttle · Q/Space: Ascend · Z: Descend · E in Air: Parachute!`);
+  }
+
+  function mountBicycle(bike) {
+    activeBike = bike;
+    bike.occupied = true;
+    models.setCharacterPose(player, 'drive');
+    player.group.visible = true;
+    sound.playBell();
+    $('bike-btns').classList.remove('hidden');
+    $('btn-sprint').classList.add('hidden');
+    $('action').textContent = 'Dismount Bike (E)';
+    if (state.questStep === 1) {
+      state.questStep = 2;
+      state.money += 40;
+      updateHud();
+      save();
+    }
+    say(`Riding ${bike.name}! Press H to ring bell · E to dismount.`);
+  }
+
+  function boardShip(ship) {
+    activeShip = ship;
+    ship.occupied = true;
+    models.setCharacterPose(player, 'stand');
+    player.group.visible = true;
+    sound.playSplash();
+    $('drive-hud').classList.remove('hidden');
+    $('car-btns').classList.add('hidden');
+    $('plane-btns').classList.add('hidden');
+    $('bike-btns').classList.add('hidden');
+    $('ship-btns').classList.remove('hidden');
+    $('btn-sprint').classList.add('hidden');
+    $('nitro-row').classList.add('hidden');
+    $('alt-row').classList.add('hidden');
+    $('speed-unit').textContent = 'KTS';
+    $('action').textContent = 'Disembark Shore (E)';
+    if (state.questStep === 1) {
+      state.questStep = 2;
+      state.money += 40;
+      updateHud();
+      save();
+    }
+    say(`Captaining ${ship.name}! Sail to Palm Breeze, Timber Isle, or Coral Atoll!`);
+  }
+
   function interact() {
-    // Inside Car Actions: Fuel Station, Repair Garage, Race Start, or Exit Vehicle
+    if (entryAnim || elevatorRide) return;
+
+    // Stand up cleanly if sitting
+    if (sittingState) {
+      sittingState = null;
+      models.setCharacterPose(player, 'stand');
+      say('Stood up.');
+      return;
+    }
+
+    // Dismount Bicycle
+    if (activeBike) {
+      player.x = activeBike.x - Math.cos(activeBike.heading) * 1.1;
+      player.z = activeBike.z + Math.sin(activeBike.heading) * 1.1;
+      player.y = surfaceHeightAt(player.x, player.z);
+      player.group.position.set(player.x, player.y, player.z);
+      models.setCharacterPose(player, 'stand');
+      activeBike.speed = 0;
+      activeBike.occupied = false;
+      activeBike = null;
+      $('bike-btns').classList.add('hidden');
+      $('btn-sprint').classList.remove('hidden');
+      $('action').textContent = 'Interact (E)';
+      say('Dismounted bicycle.');
+      return;
+    }
+
+    // Disembark Yacht / Ship near pier or island beach
+    if (activeShip) {
+      const land = findNearbyLand(activeShip.x, activeShip.z);
+      if (!land) {
+        say('Sail closer to a harbor dock or island beach to disembark!');
+        return;
+      }
+      activeShip.speed = 0;
+      activeShip.occupied = false;
+      activeShip = null;
+      sound.updateBoat(false, 0);
+      player.x = land.x;
+      player.z = land.z;
+      player.y = land.y;
+      player.group.position.set(player.x, player.y, player.z);
+      $('drive-hud').classList.add('hidden');
+      $('ship-btns').classList.add('hidden');
+      $('nitro-row').classList.remove('hidden');
+      $('speed-unit').textContent = 'KM/H';
+      $('btn-sprint').classList.remove('hidden');
+      $('action').textContent = 'Interact (E)';
+      say('Disembarked onto shore.');
+      return;
+    }
+
+    // Airplane Controls (Exit on tarmac OR Parachute Eject mid-air!)
+    if (activePlane) {
+      const groundY = surfaceHeightAt(activePlane.x, activePlane.z);
+      const alt = activePlane.y - groundY;
+      if (alt > 3.5) {
+        player.x = activePlane.x - Math.cos(activePlane.heading) * 3.0;
+        player.z = activePlane.z + Math.sin(activePlane.heading) * 3.0;
+        player.y = activePlane.y - 0.5;
+        player.vy = -2.0;
+        player.heading = activePlane.heading;
+        player.group.visible = true;
+        player.parachuteGroup.visible = true;
+        player.group.position.set(player.x, player.y, player.z);
+        skydiving = true;
+
+        activePlane.occupied = false;
+        activePlane = null;
+        $('drive-hud').classList.add('hidden');
+        $('plane-btns').classList.add('hidden');
+        $('alt-row').classList.add('hidden');
+        $('nitro-row').classList.remove('hidden');
+        $('speed-unit').textContent = 'KM/H';
+        $('btn-sprint').classList.remove('hidden');
+        $('action').textContent = 'Interact (E)';
+        sound.updateFlight(false, 0, false);
+        say('Parachute deployed! Steer glide with WASD / Joystick.');
+        return;
+      }
+
+      activePlane.speed = 0;
+      const sideX = Math.cos(activePlane.heading) * 4.2;
+      const sideZ = -Math.sin(activePlane.heading) * 4.2;
+      player.x = T.MathUtils.clamp(activePlane.x - sideX, -1080, 1080);
+      player.z = T.MathUtils.clamp(activePlane.z + sideZ, -1080, 1080);
+      player.y = surfaceHeightAt(player.x, player.z);
+      player.group.visible = true;
+      player.group.position.set(player.x, player.y, player.z);
+      activePlane.occupied = false;
+      activePlane = null;
+      $('drive-hud').classList.add('hidden');
+      $('plane-btns').classList.add('hidden');
+      $('alt-row').classList.add('hidden');
+      $('nitro-row').classList.remove('hidden');
+      $('speed-unit').textContent = 'KM/H';
+      $('btn-sprint').classList.remove('hidden');
+      $('action').textContent = 'Interact (E)';
+      sound.updateFlight(false, 0, false);
+      sound.playLatch();
+      say('Exited aircraft.');
+      return;
+    }
+
+    // Inside Car Actions: Fuel Station, Repair Garage, Nurburg Race, Kart Race, or GTA Exit
     if (activeCar) {
       if (nearFuelStation) {
         if (activeCar.fuel >= 99) { say('Tank is already full!'); return; }
@@ -775,27 +1631,33 @@ import { createWorld } from './src/world.js';
         startNurburgRace();
         return;
       }
+      if (nearKartGrid && !kartState.active) {
+        startKartRace();
+        return;
+      }
 
-      const sideX = Math.cos(activeCar.heading) * 2.3;
-      const sideZ = -Math.sin(activeCar.heading) * 2.3;
-      player.x = T.MathUtils.clamp(activeCar.x - sideX, -212, 202);
-      player.z = T.MathUtils.clamp(activeCar.z + sideZ, -192, 162);
+      const sideX = Math.cos(activeCar.heading) * 2.25;
+      const sideZ = -Math.sin(activeCar.heading) * 2.25;
+      player.x = T.MathUtils.clamp(activeCar.x - sideX, -1080, 1080);
+      player.z = T.MathUtils.clamp(activeCar.z + sideZ, -1080, 1080);
       player.y = surfaceHeightAt(player.x, player.z);
       player.group.visible = true;
       player.group.position.set(player.x, player.y, player.z);
       activeCar.occupied = false;
+      activeCar.doorOpen = 1.08;
+      if (activeCar.driverDoorPivot) activeCar.driverDoorPivot.rotation.y = 1.08;
+      sound.playLatch();
+
       const wasTaxi = activeCar.variant === 'taxi';
       activeCar = null;
-      if (wasTaxi) clearTaxiFare();
-      if (raceState.active) {
-        raceState.active = false;
-        raceHudEl.classList.add('hidden');
-        say('Left race vehicle.');
+      if (wasTaxi && taxiMission) {
+        say('Left Metro Cab — Return within 60s or fare cancels.');
       } else {
         say('Exited vehicle.');
       }
       $('drive-hud').classList.add('hidden');
       $('car-btns').classList.add('hidden');
+      $('btn-sprint').classList.remove('hidden');
       $('action').textContent = 'Interact (E)';
       sound.updateDriving(false, 0, false, false);
       return;
@@ -807,23 +1669,13 @@ import { createWorld } from './src/world.js';
     }
 
     if (near.type === 'car') {
-      const car = near.car;
-      activeCar = car;
-      car.occupied = true;
-      player.group.visible = false;
-      $('drive-hud').classList.remove('hidden');
-      $('car-btns').classList.remove('hidden');
-      $('action').textContent = 'Exit Car (E)';
-      if (state.questStep === 1) {
-        state.questStep = 2;
-        state.money += 40;
-        say(`Driving ${car.name}! (+$40) Visit Home Villa next.`);
-      } else {
-        say(`Driving ${car.name} — Shift: Nitro · Space: Drift`);
-      }
-      if (car.variant === 'taxi') startTaxiFare();
-      updateHud();
-      save();
+      entryAnim = { kind: 'car', vehicle: near.car, stage: 'walk', timer: 0 };
+      return;
+    }
+    if (near.type === 'bike') { mountBicycle(near.bike); return; }
+    if (near.type === 'ship') { boardShip(near.ship); return; }
+    if (near.type === 'plane') {
+      entryAnim = { kind: 'plane', vehicle: near.plane, stage: 'walk', timer: 0 };
       return;
     }
 
@@ -832,16 +1684,144 @@ import { createWorld } from './src/world.js';
     if (near.type === 'clothes_rack') { $('clothes-panel').classList.remove('hidden'); return; }
     if (near.type === 'cinema_screen' || near.type === 'cinema_counter') { $('cinema-panel').classList.remove('hidden'); return; }
 
+    if (near.type === 'airline_counter') {
+      renderAirlineModal();
+      $('airline-modal').classList.remove('hidden');
+      return;
+    }
+    if (near.type === 'cityhall_desk') {
+      syncCityHallModal();
+      $('cityhall-modal').classList.remove('hidden');
+      return;
+    }
+    if (near.type === 'skyscraper_up') {
+      transitionFade(() => {
+        activeInterior = null;
+        player.group.visible = true;
+        player.x = world.elevatorSystem.x;
+        player.z = world.elevatorSystem.z;
+        player.y = 0.25;
+        world.elevatorSystem.y = 0.15;
+        world.elevatorSystem.cab.position.y = 0.15;
+        player.group.position.set(player.x, player.y, player.z);
+        elevatorRide = { dir: 1 };
+        sound.playElevator();
+        say('Elevator ascending to 40F Skydeck Observatory!');
+      });
+      return;
+    }
+    if (near.type === 'elevator_outside') {
+      const elev = world.elevatorSystem;
+      player.x = elev.x;
+      player.z = elev.z;
+      const goingUp = elev.y < 10;
+      elevatorRide = { dir: goingUp ? 1 : -1 };
+      sound.playElevator();
+      say(goingUp ? 'Glass Elevator going UP to 40F Skydeck!' : 'Glass Elevator going DOWN to Ground Plaza!');
+      return;
+    }
+
+    if (near.type === 'kart_start') {
+      startKartRace();
+      return;
+    }
+
+    if (near.type === 'resource') {
+      const node = near.node;
+      node.cooldown = 35;
+      node.mesh.visible = false;
+      state.inv[node.kind] = (state.inv[node.kind] || 0) + 1;
+      sound.playHammer();
+      const labels = { wood: 'Wood Log', iron: 'Iron Ore', rubber: 'Rubber Tire', plastic: 'Plastic Panel' };
+      say(`Gathered ${labels[node.kind] || node.kind} (+1) into Pocket Bag!`);
+      updateHud();
+      save();
+      return;
+    }
+
+    if (near.type === 'fish_spot') {
+      tryCatchFish();
+      return;
+    }
+
+    if (near.type === 'tent_camp') {
+      sleepAnimTimer = 1.5;
+      models.setCharacterPose(player, 'sleep');
+      state.energy = clamp100(state.energy + 48);
+      if (state.inv.fish > 0) {
+        state.inv.fish -= 1;
+        state.hunger = clamp100(state.hunger + 45);
+        say('Grilled Fresh Fish & rested at camp! Energy +48, Hunger +45');
+      } else {
+        say('Rested inside Island Tent! Energy +48');
+      }
+      addGameHours(4);
+      updateHud();
+      save();
+      return;
+    }
+
+    if (near.type === 'build_plot') {
+      const plot = near.plot;
+      if (plot.built) { say('Your Island Cottage is already built here!'); return; }
+      const missing = [];
+      if (state.inv.permit < 1) missing.push('Building Permit (City Hall)');
+      if (state.inv.hammer < 1) missing.push('Carpenter Hammer');
+      if (state.inv.wood < 2) missing.push(`Wood (${state.inv.wood}/2)`);
+      if (state.inv.iron < 1) missing.push(`Iron (${state.inv.iron}/1)`);
+      if (state.inv.rubber < 1) missing.push(`Rubber (${state.inv.rubber}/1)`);
+      if (state.inv.plastic < 1) missing.push(`Plastic (${state.inv.plastic}/1)`);
+      if (missing.length > 0) {
+        say(`Missing to build cottage: ${missing.join(', ')}`);
+        return;
+      }
+      state.inv.wood -= 2;
+      state.inv.iron -= 1;
+      state.inv.rubber -= 1;
+      state.inv.plastic -= 1;
+      buildHouseAtPlot(plot, false);
+      state.money += 120;
+      state.mood = clamp100(state.mood + 45);
+      sound.playHammer();
+      sound.playStunt();
+      say('Constructed Custom Island Cottage! (+$120 Permit Completion Bonus!)');
+      updateHud();
+      save();
+      return;
+    }
+
+    if (near.type === 'sit') {
+      sittingState = { x: near.seatX, y: near.seatY, z: near.seatZ, rotY: near.seatRotY };
+      player.x = near.seatX;
+      player.z = near.seatZ;
+      player.y = near.seatY - 0.14;
+      player.heading = near.seatRotY;
+      player.group.position.set(player.x, player.y, player.z);
+      player.group.rotation.y = player.heading;
+      models.setCharacterPose(player, 'sit');
+      sound.playSit();
+      if (sitRewardCd <= 0 && near.mood) {
+        sitRewardCd = 12;
+        state.mood = clamp100(state.mood + near.mood);
+        updateHud();
+        save();
+      }
+      say(`${near.label || 'Seated.'} (Move or press E to stand)`);
+      return;
+    }
+
     if (near.type === 'home_bed') {
+      player.x = near.bedX ?? near.x;
+      player.z = near.bedZ ?? near.z;
+      player.group.position.set(player.x, 0.25, player.z);
+      models.setCharacterPose(player, 'sleep');
+      sleepAnimTimer = 1.6;
       state.energy = clamp100(state.energy + 45);
-      state.timeHours = (state.timeHours + 3) % 24;
-      say('Rested in luxury bed! Energy +45');
+      addGameHours(3);
+      say('Resting in bed! Energy +45');
     } else if (near.type === 'home_kitchen') {
       state.hunger = clamp100(state.hunger + 45);
       say('Cooked a fresh meal! Hunger +45');
-    } else if (near.type === 'home_tv') {
-      state.mood = clamp100(state.mood + 30);
-      say('Relaxed by the fireplace & TV! Mood +30');
     } else if (near.type === 'home_pc') {
       state.mood = clamp100(state.mood + 25);
       state.money += 25;
@@ -870,7 +1850,7 @@ import { createWorld } from './src/world.js';
       $('npc-title').textContent = `${near.npcName} · ${near.npcRole || 'Citizen'}`;
       $('npc-quote').textContent = near.isRobot
         ? `Beep-boop! ${near.npcName} online and keeping Novaterra clean.`
-        : `Hey there! Novaterra is buzzing today — have you driven the Timberpeak Mountain pass yet?`;
+        : `Hey there! Try ChatsApp on your Phone (P) or sail Yachts from the Harbor Marina!`;
       $('npc-panel').classList.remove('hidden');
     }
     updateHud();
@@ -897,7 +1877,30 @@ import { createWorld } from './src/world.js';
     return { x: rx, z: rz, hit };
   }
 
-  // === RIGHT-MIDDLE CITY MAP RENDERER ===
+  function resolveVehicleCollisions(car, x, z, radius = 1.85) {
+    let rx = x;
+    let rz = z;
+    let hit = false;
+    const selfY = car ? (car.y || 0) : (player.y || 0);
+    const checkList = [...world.cars, ...world.trafficCars];
+    for (const other of checkList) {
+      if (!other || other === car) continue;
+      if (Math.abs((other.y || 0) - selfY) > 2.4) continue;
+      const dx = rx - other.x;
+      const dz = rz - other.z;
+      const minD = radius + (other.halfW ? Math.max(other.halfW, 1.4) : 1.55);
+      const d2 = dx * dx + dz * dz;
+      if (d2 < minD * minD && d2 > 0.0001) {
+        hit = true;
+        const d = Math.sqrt(d2);
+        rx = other.x + (dx / d) * minD;
+        rz = other.z + (dz / d) * minD;
+      }
+    }
+    return { x: rx, z: rz, hit };
+  }
+
+  // === DUAL-MODE GPS MAP RENDERER (LOCAL & 15-CITY COUNTRY OVERVIEW) ===
   const mapCanvas = $('minimap');
   const mapCtx = mapCanvas.getContext('2d');
   const mapCoordsEl = $('map-coords');
@@ -929,54 +1932,75 @@ import { createWorld } from './src/world.js';
       return;
     }
 
-    // Cover world -220..+210 in X and -200..+160 in Z
-    const minX = -220;
-    const maxX = 210;
-    const minZ = -200;
-    const maxZ = 160;
+    const px = activePlane ? activePlane.x : (activeCar ? activeCar.x : player.x);
+    const pz = activePlane ? activePlane.z : (activeCar ? activeCar.z : player.z);
+    const h = activePlane ? activePlane.heading : (activeCar ? activeCar.heading : player.heading);
+
+    const isCountry = mapZoomMode === 'country';
+    const minX = isCountry ? -820 : px - 165;
+    const maxX = isCountry ? 780 : px + 165;
+    const minZ = isCountry ? -720 : pz - 165;
+    const maxZ = isCountry ? 720 : pz + 165;
+
     const toMapX = (wx) => ((wx - minX) / (maxX - minX)) * W;
     const toMapY = (wz) => ((wz - minZ) / (maxZ - minZ)) * H;
 
-    // Grass Base
-    mapCtx.fillStyle = '#1b3428';
+    // Terrain Base
+    mapCtx.fillStyle = '#193226';
     mapCtx.fillRect(0, 0, W, H);
 
-    // North Timberpeak Mountains Shading
-    mapCtx.fillStyle = '#2d3f3c';
-    mapCtx.fillRect(0, 0, toMapX(84), toMapY(-78));
-
-    // East Ocean & Emerald Island
-    mapCtx.fillStyle = '#14497a';
-    mapCtx.fillRect(toMapX(80), 0, W - toMapX(80), H);
+    // Sea Islands & Sunvale/Sapphire Archipelago on GPS Map
+    const seaX = toMapX(110);
+    if (seaX < W) {
+      mapCtx.fillStyle = '#134e7e';
+      mapCtx.fillRect(Math.max(0, seaX), toMapY(95), W - Math.max(0, seaX), H);
+      mapCtx.fillRect(toMapX(325), 0, W, H);
+    }
     mapCtx.fillStyle = '#265c42';
-    mapCtx.fillRect(toMapX(132), toMapY(-52), toMapX(204) - toMapX(132), toMapY(52) - toMapY(-52));
+    for (const isl of world.extraIslands) {
+      mapCtx.fillRect(toMapX(isl.cx - isl.half), toMapY(isl.cz - isl.half), Math.max(4, toMapX(isl.cx + isl.half) - toMapX(isl.cx - isl.half)), Math.max(4, toMapY(isl.cz + isl.half) - toMapY(isl.cz - isl.half)));
+    }
+    for (const [icx, icz] of [[460, 240], [520, -10]]) {
+      mapCtx.fillRect(toMapX(icx - 62), toMapY(icz - 62), Math.max(5, toMapX(icx + 62) - toMapX(icx - 62)), Math.max(5, toMapY(icz + 62) - toMapY(icz - 62)));
+    }
 
-    // Harbor Bridge
-    mapCtx.fillStyle = '#64748b';
-    mapCtx.fillRect(toMapX(74), toMapY(-5), toMapX(138) - toMapX(74), 4);
+    // Coastal Bay & Emerald Port Island
+    mapCtx.fillStyle = '#14497a';
+    mapCtx.fillRect(toMapX(106), toMapY(-130), toMapX(178) - toMapX(106), toMapY(130) - toMapY(-130));
+    mapCtx.fillStyle = '#265c42';
+    mapCtx.fillRect(toMapX(170), toMapY(-65), toMapX(300) - toMapX(170), toMapY(65) - toMapY(-65));
 
-    // Downtown Road Grid
-    mapCtx.fillStyle = '#334155';
-    const rw = 3.5;
+    // Timberpeak Alpine Shading
+    mapCtx.fillStyle = '#334844';
+    mapCtx.fillRect(toMapX(-145), toMapY(-288), toMapX(145) - toMapX(-145), toMapY(-95) - toMapY(-288));
+
+    // Interstate Country Highways
+    mapCtx.strokeStyle = '#475569';
+    mapCtx.lineWidth = isCountry ? 1.8 : 3.4;
+    const drawHw = (x1, z1, x2, z2) => {
+      mapCtx.beginPath();
+      mapCtx.moveTo(toMapX(x1), toMapY(z1));
+      mapCtx.lineTo(toMapX(x2), toMapY(z2));
+      mapCtx.stroke();
+    };
+    drawHw(-720, 0, 560, 0);
+    drawHw(0, -600, 0, 560);
+    drawHw(-520, -560, 500, -560);
+    drawHw(-520, 540, 480, 540);
+    drawHw(-500, -560, -500, 540);
+    drawHw(480, -560, 480, 540);
+    drawHw(0, -245, 280, -245);
+
+    // Capital Downtown Road Grid
+    mapCtx.fillStyle = '#3b4a5e';
     for (const ro of world.roadOffsets) {
-      mapCtx.fillRect(toMapX(ro) - rw / 2, toMapY(-90), rw, toMapY(90) - toMapY(-90));
-      mapCtx.fillRect(toMapX(-90), toMapY(ro) - rw / 2, toMapX(90) - toMapX(-90), rw);
+      mapCtx.fillRect(toMapX(ro) - 1.4, toMapY(-95), 2.8, toMapY(95) - toMapY(-95));
+      mapCtx.fillRect(toMapX(-95), toMapY(ro) - 1.4, toMapX(95) - toMapX(-95), 2.8);
     }
-
-    // Mountain Highway Line
-    mapCtx.strokeStyle = '#94a3b8';
-    mapCtx.lineWidth = 2;
-    mapCtx.beginPath();
-    for (let z = -76; z >= -176; z -= 10) {
-      const rx = 26 * Math.sin((z + 76) * 0.036);
-      if (z === -76) mapCtx.moveTo(toMapX(rx), toMapY(z));
-      else mapCtx.lineTo(toMapX(rx), toMapY(z));
-    }
-    mapCtx.stroke();
 
     // Nurburg Apex Ring Loop
     mapCtx.strokeStyle = '#ef4444';
-    mapCtx.lineWidth = 2.4;
+    mapCtx.lineWidth = 2.0;
     mapCtx.beginPath();
     for (let i = 0; i <= 40; i++) {
       const p = world.raceCurve.getPointAt((i % 40) / 40);
@@ -985,33 +2009,54 @@ import { createWorld } from './src/world.js';
     }
     mapCtx.stroke();
 
-    // Apex Arena 5v5 Stadium Pitch
+    // Skyport Airport Runway + Apex Arena Pitch
+    mapCtx.fillStyle = '#94a3b8';
+    mapCtx.fillRect(toMapX(269), toMapY(-350), Math.max(3, toMapX(291) - toMapX(269)), Math.max(8, toMapY(-140) - toMapY(-350)));
     mapCtx.fillStyle = '#15803d';
-    mapCtx.fillRect(toMapX(33), toMapY(98), toMapX(77) - toMapX(33), toMapY(126) - toMapY(98));
+    mapCtx.fillRect(toMapX(-22), toMapY(211), Math.max(6, toMapX(22) - toMapX(-22)), Math.max(5, toMapY(239) - toMapY(211)));
 
-    // District & Landmark Labels
-    mapCtx.font = '600 8px sans-serif';
+    // 15 Cities + Extra Archipelago Dots & Labels
+    mapCtx.font = isCountry ? '600 7px sans-serif' : '600 8px sans-serif';
     mapCtx.textAlign = 'center';
-    for (const loc of world.mapLocations) {
-      const mx = toMapX(loc.x);
-      const my = toMapY(loc.z);
-      mapCtx.fillStyle = loc.color;
-      mapCtx.fillRect(mx - 2.5, my - 2.5, 5, 5);
+    for (const city of [...world.cities, ...world.extraIslands]) {
+      const mx = toMapX(city.cx);
+      const my = toMapY(city.cz);
+      if (mx < -25 || mx > W + 25 || my < -15 || my > H + 15) continue;
+      mapCtx.fillStyle = city.color || '#34d399';
+      mapCtx.beginPath();
+      mapCtx.arc(mx, my, isCountry ? 2.6 : 3.5, 0, Math.PI * 2);
+      mapCtx.fill();
       mapCtx.fillStyle = '#e2e8f0';
-      mapCtx.fillText(loc.label, mx, my - 4);
+      mapCtx.fillText(city.name.replace(' City', '').replace(' Town', '').replace(' Island', ''), mx, my - 4.5);
     }
 
-    // Drivable Cars
+    // Drivable Cars, Ships & Parked Planes
     for (const car of world.cars) {
       if (car.occupied) continue;
+      const cx = toMapX(car.x);
+      const cy = toMapY(car.z);
+      if (cx < 0 || cx > W || cy < 0 || cy > H) continue;
       mapCtx.fillStyle = car.variant === 'taxi' ? '#facc15' : '#94a3b8';
-      mapCtx.fillRect(toMapX(car.x) - 2, toMapY(car.z) - 2, 4, 4);
+      mapCtx.fillRect(cx - 1.5, cy - 1.5, 3, 3);
+    }
+    for (const sh of world.ships) {
+      if (sh.occupied) continue;
+      const sx = toMapX(sh.x);
+      const sy = toMapY(sh.z);
+      if (sx < 0 || sx > W || sy < 0 || sy > H) continue;
+      mapCtx.fillStyle = '#fbbf24';
+      mapCtx.fillRect(sx - 2, sy - 2, 4, 4);
+    }
+    for (const pl of world.flyablePlanes) {
+      if (pl.occupied) continue;
+      const ax = toMapX(pl.x);
+      const ay = toMapY(pl.z);
+      if (ax < 0 || ax > W || ay < 0 || ay > H) continue;
+      mapCtx.fillStyle = '#38bdf8';
+      mapCtx.fillRect(ax - 2, ay - 2, 4, 4);
     }
 
-    const px = activeCar ? activeCar.x : player.x;
-    const pz = activeCar ? activeCar.z : player.z;
-
-    // Active Mission Waypoint or Taxi Route
+    // Active Waypoint / Taxi Route
     const guideTarget = taxiMission
       ? (taxiMission.stage === 'pickup' ? taxiMission.pickup : taxiMission.dropoff)
       : activeWaypoint;
@@ -1019,7 +2064,7 @@ import { createWorld } from './src/world.js';
       const tx = toMapX(guideTarget.x);
       const ty = toMapY(guideTarget.z);
       mapCtx.strokeStyle = taxiMission ? (taxiMission.stage === 'pickup' ? '#22c55e' : '#facc15') : (guideTarget.color || '#38bdf8');
-      mapCtx.lineWidth = 1.5;
+      mapCtx.lineWidth = 1.6;
       mapCtx.setLineDash([4, 3]);
       mapCtx.beginPath();
       mapCtx.moveTo(toMapX(px), toMapY(pz));
@@ -1028,23 +2073,28 @@ import { createWorld } from './src/world.js';
       mapCtx.setLineDash([]);
       mapCtx.fillStyle = mapCtx.strokeStyle;
       mapCtx.beginPath();
-      mapCtx.arc(tx, ty, 4.2, 0, Math.PI * 2);
+      mapCtx.arc(tx, ty, 4, 0, Math.PI * 2);
       mapCtx.fill();
     }
 
-    // Player Directional Arrow
-    const mx = toMapX(px);
-    const my = toMapY(pz);
-    const h = activeCar ? activeCar.heading : player.heading;
+    // High-Visibility Player Marker (Ring + Directional Arrow)
+    const mx = T.MathUtils.clamp(toMapX(px), 6, W - 6);
+    const my = T.MathUtils.clamp(toMapY(pz), 6, H - 6);
+    mapCtx.strokeStyle = '#38bdf8';
+    mapCtx.lineWidth = 1.6;
+    mapCtx.beginPath();
+    mapCtx.arc(mx, my, 8, 0, Math.PI * 2);
+    mapCtx.stroke();
+
     mapCtx.save();
     mapCtx.translate(mx, my);
     mapCtx.rotate(-h + Math.PI);
     mapCtx.fillStyle = '#ffffff';
     mapCtx.beginPath();
-    mapCtx.moveTo(0, -5.5);
-    mapCtx.lineTo(4, 4.5);
-    mapCtx.lineTo(0, 2.2);
-    mapCtx.lineTo(-4, 4.5);
+    mapCtx.moveTo(0, -6);
+    mapCtx.lineTo(4.2, 4.5);
+    mapCtx.lineTo(0, 2.0);
+    mapCtx.lineTo(-4.2, 4.5);
     mapCtx.closePath();
     mapCtx.fill();
     mapCtx.restore();
@@ -1063,27 +2113,65 @@ import { createWorld } from './src/world.js';
     needsTimer += dt;
     mapTimer += dt;
     cullTimer += dt;
+    if (sitRewardCd > 0) sitRewardCd -= dt;
 
-    // Day/Night Clock
-    state.timeHours = (state.timeHours + dt * 0.14) % 24;
+    // Day/Night & Weekday Clock
+    addGameHours(dt * 0.14);
     const hInt = Math.floor(state.timeHours);
     const mInt = Math.floor((state.timeHours - hInt) * 60);
     $('time').textContent = `${String(hInt).padStart(2, '0')}:${String(mInt).padStart(2, '0')}`;
     $('period').textContent = world.getPeriodName(state.timeHours);
+    $('weekday').textContent = WEEKDAYS[state.dayIndex] || 'Monday';
 
     const fwdIn = (keys.w || keys.arrowup ? 1 : 0) - (keys.s || keys.arrowdown ? 1 : 0) - joy.y;
     const strIn = (keys.d || keys.arrowright ? 1 : 0) - (keys.a || keys.arrowleft ? 1 : 0) + joy.x;
 
-    const focusX = activeInterior ? activeInterior.zone.originX : (activeCar ? activeCar.x : player.x);
-    const focusZ = activeInterior ? activeInterior.zone.originZ : (activeCar ? activeCar.z : player.z);
+    const focusX = activeInterior ? activeInterior.zone.originX : (activePlane ? activePlane.x : (activeShip ? activeShip.x : (activeCar ? activeCar.x : (activeBike ? activeBike.x : player.x))));
+    const focusZ = activeInterior ? activeInterior.zone.originZ : (activePlane ? activePlane.z : (activeShip ? activeShip.z : (activeCar ? activeCar.z : (activeBike ? activeBike.z : player.z))));
 
-    if (cullTimer >= 0.15) {
+    const effectiveRender = activePlane ? Math.max(state.renderDist, 460) : state.renderDist;
+    if (cullTimer >= 0.14) {
       cullTimer = 0;
-      if (!activeInterior) world.updateCulling(focusX, focusZ, state.renderDist);
+      if (!activeInterior) world.updateCulling(focusX, focusZ, effectiveRender);
     }
 
-    const nightAmt = world.updateAtmosphere(state.timeHours, elapsed, focusX, focusZ);
+    const nightAmt = world.updateAtmosphere(state.timeHours, elapsed, focusX, focusZ, !!activePlane);
 
+    // Tick Resource Node Respawn Cooldowns
+    for (const rn of world.resourceNodes) {
+      if (rn.cooldown > 0) {
+        rn.cooldown -= dt;
+        if (rn.cooldown <= 0) {
+          rn.cooldown = 0;
+          rn.mesh.visible = true;
+        }
+      } else {
+        rn.mesh.rotation.y += dt * 0.4;
+      }
+    }
+
+    // Inter-City Border Checkpoints (Passport Control)
+    for (const bg of world.borderGates) {
+      const dist = Math.hypot(focusX - bg.x, focusZ - bg.z);
+      if (dist < 15 && !activePlane && !activeInterior) {
+        const hasPass = state.inv.passport > 0;
+        bg.armPivot.rotation.z = T.MathUtils.damp(bg.armPivot.rotation.z, hasPass ? -1.35 : 0, 8, dt);
+        bg.lightMat.color.setHex(hasPass ? 0x22c55e : 0xef4444);
+        bg.lightMat.emissive.setHex(hasPass ? 0x22c55e : 0xef4444);
+        if (!bg.verified) {
+          bg.verified = true;
+          sound.playBeep(hasPass);
+          say(hasPass ? `Border Control (${bg.label}): Republic Passport Verified!` : 'Border Control: Passport Missing!');
+        }
+      } else {
+        bg.armPivot.rotation.z = T.MathUtils.damp(bg.armPivot.rotation.z, 0, 6, dt);
+        bg.lightMat.color.setHex(0xfacc15);
+        bg.lightMat.emissive.setHex(0xfacc15);
+        if (dist > 20) bg.verified = false;
+      }
+    }
+
+    // Interior Animated Lights & Hinged Doors
     if (activeInterior?.zone.fireLight) {
       activeInterior.zone.fireLight.intensity = 1.35 + Math.sin(elapsed * 14) * 0.25 + Math.cos(elapsed * 23) * 0.15;
     }
@@ -1091,19 +2179,48 @@ import { createWorld } from './src/world.js';
       activeInterior.zone.tvScreen.emissive.setHSL((elapsed * 0.08) % 1, 0.7, 0.45);
     }
     if (activeInterior?.zone.cinemaScreen) {
-      const h1 = (elapsed * 0.12) % 1;
-      activeInterior.zone.cinemaScreen.emissive.setHSL(h1, 0.78, 0.48);
+      activeInterior.zone.cinemaScreen.emissive.setHSL((elapsed * 0.12) % 1, 0.78, 0.48);
+    }
+    if (activeInterior?.zone.exitDoorPivot) {
+      const sp = activeInterior.zone.spawnPos;
+      const dDoor = Math.hypot(player.x - sp.x, player.z - (sp.z + 1.5));
+      const targetRot = dDoor < 3.6 ? -1.45 : 0;
+      activeInterior.zone.exitDoorPivot.rotation.y = T.MathUtils.damp(activeInterior.zone.exitDoorPivot.rotation.y, targetRot, 9, dt);
+    }
+    if (!activeInterior) {
+      for (const ad of world.animatedDoors) {
+        const dDoor = Math.hypot(focusX - ad.x, focusZ - ad.z);
+        const targetRot = dDoor < 4.0 ? -1.42 : 0;
+        ad.pivot.rotation.y = T.MathUtils.damp(ad.pivot.rotation.y, targetRot, 9, dt);
+      }
+      for (const car of world.cars) {
+        if (!car.occupied && car.doorOpen > 0.01 && car.driverDoorPivot) {
+          car.doorOpen = T.MathUtils.damp(car.doorOpen, 0, 7, dt);
+          car.driverDoorPivot.rotation.y = car.doorOpen;
+        }
+      }
     }
 
-    // Taxi Mission Loop
+    // === 60-SECOND AUTO-END FOR TAXI MISSION ===
     if (taxiMission) {
-      if (taxiMission.stage === 'pickup') {
-        world.taxiPickupBeacon.arrow.rotation.y += dt * 3;
-        world.taxiPickupBeacon.arrow.position.y = 3.2 + Math.sin(elapsed * 4) * 0.35;
-        world.taxiPassengerNpc.al.rotation.x = -2.4 + Math.sin(elapsed * 8) * 0.35;
-        if (activeCar) {
+      const inCab = activeCar && activeCar.variant === 'taxi';
+      if (!inCab) {
+        taxiLeaveTimer += dt;
+        const left = Math.max(0, Math.ceil(LEAVE_LIMIT - taxiLeaveTimer));
+        taxiStatusEl.textContent = `Return to Metro Cab · Ending in ${left}s`;
+        if (taxiLeaveTimer >= LEAVE_LIMIT) {
+          clearTaxiFare();
+          say('Metro Cab dispatch ended — left cab for 60 seconds.');
+        }
+      } else {
+        taxiLeaveTimer = 0;
+        if (taxiMission.stage === 'pickup') {
+          taxiStatusEl.textContent = `Metro Cab: Pick up at ${taxiMission.pickup.name}`;
+          world.taxiPickupBeacon.arrow.rotation.y += dt * 3;
+          world.taxiPickupBeacon.arrow.position.y = 3.2 + Math.sin(elapsed * 4) * 0.35;
+          world.taxiPassengerNpc.al.rotation.x = -2.4 + Math.sin(elapsed * 8) * 0.35;
           const d = Math.hypot(activeCar.x - taxiMission.pickup.x, activeCar.z - taxiMission.pickup.z);
-          if (d < 4.5 && Math.abs(activeCar.speed) < 10) {
+          if (d < 4.8 && Math.abs(activeCar.speed) < 10) {
             taxiMission.stage = 'dropoff';
             world.taxiPickupBeacon.group.visible = false;
             world.taxiPassengerNpc.group.visible = false;
@@ -1113,13 +2230,12 @@ import { createWorld } from './src/world.js';
             taxiStatusEl.textContent = `Drop off at ${taxiMission.dropoff.name} (+$${taxiMission.fare})`;
             say(`Passenger picked up! Drive to ${taxiMission.dropoff.name}.`);
           }
-        }
-      } else if (taxiMission.stage === 'dropoff') {
-        world.taxiDropoffBeacon.arrow.rotation.y += dt * 3;
-        world.taxiDropoffBeacon.arrow.position.y = 3.2 + Math.sin(elapsed * 4) * 0.35;
-        if (activeCar) {
+        } else if (taxiMission.stage === 'dropoff') {
+          taxiStatusEl.textContent = `Drop off at ${taxiMission.dropoff.name} (+$${taxiMission.fare})`;
+          world.taxiDropoffBeacon.arrow.rotation.y += dt * 3;
+          world.taxiDropoffBeacon.arrow.position.y = 3.2 + Math.sin(elapsed * 4) * 0.35;
           const d = Math.hypot(activeCar.x - taxiMission.dropoff.x, activeCar.z - taxiMission.dropoff.z);
-          if (d < 5.0 && Math.abs(activeCar.speed) < 11) {
+          if (d < 5.2 && Math.abs(activeCar.speed) < 11) {
             const reward = taxiMission.fare;
             state.money += reward;
             state.mood = clamp100(state.mood + 12);
@@ -1133,52 +2249,360 @@ import { createWorld } from './src/world.js';
       }
     }
 
-    // Nurburg Apex Ring Race Telemetry & Lap Checkpoints
-    if (raceState.active && activeCar) {
+    // === NURBURG APEX RING RACE + 60-SECOND LEAVE AUTO-END ===
+    if (raceState.active) {
       raceState.timer += dt;
-      const tNow = getCurveProgress(activeCar.x, activeCar.z);
-      if (tNow > 0.25 && tNow < 0.45 && raceState.sector === 0) raceState.sector = 1;
-      else if (tNow > 0.5 && tNow < 0.7 && raceState.sector === 1) raceState.sector = 2;
-      else if (tNow > 0.75 && tNow < 0.92 && raceState.sector === 2) raceState.sector = 3;
-      else if (raceState.sector === 3 && tNow >= 0.04 && tNow < 0.2 && raceState.lastProgress > 0.8) {
-        raceState.sector = 0;
-        if (raceState.lap < raceState.totalLaps) {
-          raceState.lap += 1;
-          sound.playRaceBeep(false);
-          say(`Lap ${raceState.lap}/${raceState.totalLaps}!`);
-        } else {
-          // Finish Race! Calculate rank vs 3 rivals
-          const playerScore = raceState.totalLaps + tNow;
+      const trackInfo = activeCar ? getCurveInfo(activeCar.x, activeCar.z) : { t: raceState.lastProgress, dist: 999 };
+      const offTrack = !activeCar || trackInfo.dist > 28;
+
+      if (offTrack) {
+        raceLeaveTimer += dt;
+        const left = Math.max(0, Math.ceil(LEAVE_LIMIT - raceLeaveTimer));
+        raceHudEl.textContent = `Off track! Auto-ending in ${left}s`;
+        if (raceLeaveTimer >= LEAVE_LIMIT) {
+          raceState.active = false;
+          raceLeaveTimer = 0;
+          raceHudEl.classList.add('hidden');
+          say('Nurburg race ended — left track for 60 seconds.');
+        }
+      } else {
+        raceLeaveTimer = 0;
+        const tNow = trackInfo.t;
+        if (tNow > 0.25 && tNow < 0.45 && raceState.sector === 0) raceState.sector = 1;
+        else if (tNow > 0.5 && tNow < 0.7 && raceState.sector === 1) raceState.sector = 2;
+        else if (tNow > 0.75 && tNow < 0.92 && raceState.sector === 2) raceState.sector = 3;
+        else if (raceState.sector === 3 && tNow >= 0.04 && tNow < 0.2 && raceState.lastProgress > 0.8) {
+          raceState.sector = 0;
+          if (raceState.lap < raceState.totalLaps) {
+            raceState.lap += 1;
+            sound.playRaceBeep(false);
+            say(`Lap ${raceState.lap}/${raceState.totalLaps}!`);
+          } else {
+            const playerScore = raceState.totalLaps + tNow;
+            let pos = 1;
+            for (const rv of world.raceRivals) {
+              if (rv.lap + rv.t > playerScore) pos += 1;
+            }
+            const prizes = [220, 130, 80, 40];
+            const prize = prizes[pos - 1] || 40;
+            state.money += prize;
+            state.mood = clamp100(state.mood + 25);
+            sound.playStunt();
+            raceState.active = false;
+            raceHudEl.classList.add('hidden');
+            say(`Finished #${pos}/4 in ${raceState.timer.toFixed(1)}s! Won +$${prize}!`);
+            updateHud();
+            save();
+          }
+        }
+        raceState.lastProgress = tNow;
+        if (raceState.active) {
+          const playerScore = raceState.lap + tNow;
           let pos = 1;
           for (const rv of world.raceRivals) {
             if (rv.lap + rv.t > playerScore) pos += 1;
           }
-          const prizes = [220, 130, 80, 40];
-          const prize = prizes[pos - 1] || 40;
-          state.money += prize;
-          state.mood = clamp100(state.mood + 25);
-          sound.playStunt();
-          raceState.active = false;
-          raceHudEl.classList.add('hidden');
-          say(`Finished #${pos}/4 in ${raceState.timer.toFixed(1)}s! Won +$${prize}!`);
-          updateHud();
-          save();
+          raceHudEl.textContent = `Lap ${raceState.lap}/${raceState.totalLaps} · Pos ${pos}/4 · ${raceState.timer.toFixed(1)}s`;
         }
-      }
-      raceState.lastProgress = tNow;
-
-      if (raceState.active) {
-        const playerScore = raceState.lap + tNow;
-        let pos = 1;
-        for (const rv of world.raceRivals) {
-          if (rv.lap + rv.t > playerScore) pos += 1;
-        }
-        raceHudEl.textContent = `Lap ${raceState.lap}/${raceState.totalLaps} · Pos ${pos}/4 · ${raceState.timer.toFixed(1)}s`;
       }
     }
 
-    // Driving OR Walking Physics
-    if (activeCar && !activeInterior) {
+    // === APEX GO-KARTING ARENA 3-LAP RACE + 60-SECOND AUTO-END ===
+    if (kartState.active) {
+      kartState.timer += dt;
+      const kInfo = (activeCar && activeCar.variant === 'kart') ? getKartCurveInfo(activeCar.x, activeCar.z) : { t: kartState.lastProgress, dist: 999 };
+      const offKart = !activeCar || activeCar.variant !== 'kart' || kInfo.dist > 18;
+      if (offKart) {
+        kartLeaveTimer += dt;
+        const left = Math.max(0, Math.ceil(LEAVE_LIMIT - kartLeaveTimer));
+        kartHudEl.textContent = `Left Kart Track! Auto-ending in ${left}s`;
+        if (kartLeaveTimer >= LEAVE_LIMIT) {
+          kartState.active = false;
+          kartLeaveTimer = 0;
+          kartHudEl.classList.add('hidden');
+          say('Go-Kart race ended — left arena for 60 seconds.');
+        }
+      } else {
+        kartLeaveTimer = 0;
+        const tNow = kInfo.t;
+        if (tNow > 0.25 && tNow < 0.45 && kartState.sector === 0) kartState.sector = 1;
+        else if (tNow > 0.5 && tNow < 0.7 && kartState.sector === 1) kartState.sector = 2;
+        else if (tNow > 0.75 && tNow < 0.92 && kartState.sector === 2) kartState.sector = 3;
+        else if (kartState.sector === 3 && tNow < 0.2 && kartState.lastProgress > 0.8) {
+          kartState.sector = 0;
+          if (kartState.lap < kartState.totalLaps) {
+            kartState.lap += 1;
+            sound.playRaceBeep(false);
+            say(`Kart Lap ${kartState.lap}/${kartState.totalLaps}!`);
+          } else {
+            const pScore = kartState.totalLaps + tNow;
+            let pos = 1;
+            for (const kr of world.kartRivals) {
+              if (kr.lap + kr.t > pScore) pos += 1;
+            }
+            const prizes = [180, 110, 65, 35];
+            const prize = prizes[pos - 1] || 35;
+            state.money += prize;
+            state.mood = clamp100(state.mood + 24);
+            sound.playStunt();
+            kartState.active = false;
+            kartHudEl.classList.add('hidden');
+            say(`Karting P${pos}/4 in ${kartState.timer.toFixed(1)}s! Won +$${prize}!`);
+            updateHud();
+            save();
+          }
+        }
+        kartState.lastProgress = tNow;
+        if (kartState.active) {
+          const pScore = kartState.lap + tNow;
+          let pos = 1;
+          for (const kr of world.kartRivals) {
+            if (kr.lap + kr.t > pScore) pos += 1;
+          }
+          kartHudEl.textContent = `Kart Lap ${kartState.lap}/${kartState.totalLaps} · Pos ${pos}/4 · ${kartState.timer.toFixed(1)}s`;
+        }
+      }
+    }
+
+    // === GLASS ELEVATOR RIDE (GROUND <-> 40F SKYDECK) ===
+    if (elevatorRide) {
+      const elev = world.elevatorSystem;
+      elev.y += elevatorRide.dir * 11.5 * dt;
+      if (elevatorRide.dir > 0 && elev.y >= elev.topY) {
+        elev.y = elev.topY;
+        elevatorRide = null;
+        say('Arrived at 40F Skydeck Observatory (36.6m)! Enjoy the panoramic city view!');
+      } else if (elevatorRide.dir < 0 && elev.y <= 0.15) {
+        elev.y = 0.15;
+        elevatorRide = null;
+        say('Elevator arrived at Ground Plaza.');
+      }
+      elev.cab.position.y = elev.y;
+      player.x = elev.x;
+      player.z = elev.z;
+      player.y = elev.y + 0.14;
+      player.group.position.set(player.x, player.y, player.z);
+      sound.updateDriving(false, 0, false, false);
+      sound.updateFlight(false, 0, false);
+      sound.updateBoat(false, 0);
+      sound.updateFootstep(false, dt, false);
+    } else if (entryAnim) {
+      const v = entryAnim.vehicle;
+      entryAnim.timer += dt;
+      if (entryAnim.kind === 'car') {
+        const doorX = v.x - Math.cos(v.heading) * 1.5;
+        const doorZ = v.z + Math.sin(v.heading) * 1.5;
+        if (entryAnim.stage === 'walk') {
+          const t = Math.min(1, entryAnim.timer / 0.24);
+          player.x = T.MathUtils.lerp(player.x, doorX, 0.32);
+          player.z = T.MathUtils.lerp(player.z, doorZ, 0.32);
+          player.y = surfaceHeightAt(player.x, player.z);
+          player.heading = Math.atan2(v.x - player.x, v.z - player.z);
+          player.group.position.set(player.x, player.y, player.z);
+          player.group.rotation.y = player.heading;
+          const sw = Math.sin(elapsed * 18) * 0.7;
+          player.ll.rotation.x = sw;
+          player.lr.rotation.x = -sw;
+          if (v.driverDoorPivot) v.driverDoorPivot.rotation.y = t * 1.12;
+          if (t >= 1) {
+            entryAnim.stage = 'enter';
+            entryAnim.timer = 0;
+            models.setCharacterPose(player, 'drive');
+          }
+        } else {
+          const t = Math.min(1, entryAnim.timer / 0.22);
+          const seatX = v.x - Math.cos(v.heading) * 0.32;
+          const seatZ = v.z + Math.sin(v.heading) * 0.32;
+          player.x = T.MathUtils.lerp(doorX, seatX, t);
+          player.z = T.MathUtils.lerp(doorZ, seatZ, t);
+          player.y = v.y + 0.54;
+          player.heading = v.heading;
+          player.group.position.set(player.x, player.y, player.z);
+          player.group.rotation.y = player.heading;
+          if (v.driverDoorPivot) v.driverDoorPivot.rotation.y = (1 - t) * 1.12;
+          if (t >= 1) {
+            entryAnim = null;
+            finishCarBoarding(v);
+          }
+        }
+      } else if (entryAnim.kind === 'plane') {
+        const t = Math.min(1, entryAnim.timer / 0.28);
+        player.x = T.MathUtils.lerp(player.x, v.x, 0.25);
+        player.z = T.MathUtils.lerp(player.z, v.z, 0.25);
+        player.y = surfaceHeightAt(player.x, player.z);
+        player.group.position.set(player.x, player.y, player.z);
+        if (t >= 1) {
+          entryAnim = null;
+          finishPlaneBoarding(v);
+        }
+      }
+    } else if (activeShip && !activeInterior) {
+      // === OCEAN SAILING YACHT & SHIP PHYSICS ===
+      const sh = activeShip;
+      const throttle = T.MathUtils.clamp(fwdIn, -1, 1);
+      const steerIn = T.MathUtils.clamp(strIn, -1, 1);
+      if (Math.abs(throttle) > 0.05) sh.speed += throttle * 11.5 * dt;
+      else sh.speed *= Math.exp(-1.4 * dt);
+      sh.speed = T.MathUtils.clamp(sh.speed, -6, sh.maxSpeed);
+
+      const turnRate = 1.45 * Math.min(1, Math.abs(sh.speed) / 3.5 + 0.25);
+      sh.heading += -steerIn * turnRate * dt;
+
+      const nx = T.MathUtils.clamp(sh.x + Math.sin(sh.heading) * sh.speed * dt, -1080, 1080);
+      const nz = T.MathUtils.clamp(sh.z + Math.cos(sh.heading) * sh.speed * dt, -1080, 1080);
+      if (world.isWaterAt(nx, nz) && surfaceHeightAt(nx, nz) < 0.35) {
+        sh.x = nx;
+        sh.z = nz;
+      } else {
+        sh.speed *= -0.25;
+      }
+      sh.y = 0.1 + Math.sin(elapsed * 2.2) * 0.06;
+      sh.group.position.set(sh.x, sh.y, sh.z);
+      sh.group.rotation.y = sh.heading;
+      sh.group.rotation.z = steerIn * 0.08 * Math.min(1, Math.abs(sh.speed) / 8);
+      sh.group.rotation.x = Math.sin(elapsed * 2.8) * 0.025 - throttle * 0.02;
+
+      player.x = sh.x - Math.sin(sh.heading) * 1.4;
+      player.z = sh.z - Math.cos(sh.heading) * 1.4;
+      player.y = sh.y + 0.88;
+      player.heading = sh.heading;
+      player.group.position.set(player.x, player.y, player.z);
+      player.group.rotation.y = sh.heading;
+
+      if (Math.abs(sh.speed) > 2 && Math.random() < 0.7) {
+        const bx = sh.x - Math.sin(sh.heading) * 4.4;
+        const bz = sh.z - Math.cos(sh.heading) * 4.4;
+        world.spawnParticle(bx, 0.2, bz, (Math.random() - 0.5) * 1.2, 0.4, (Math.random() - 0.5) * 1.2, 0xe0f2fe, 0.55, 0.75);
+      }
+
+      $('speed-val').textContent = Math.round(Math.abs(sh.speed) * 2.1);
+      $('fuel-pct').textContent = '100%';
+      $('fuel-bar').style.width = '100%';
+      $('car-hp-pct').textContent = '100%';
+      $('car-hp-bar').style.width = '100%';
+
+      sound.updateBoat(true, Math.min(1, Math.abs(sh.speed) / sh.maxSpeed));
+      sound.updateDriving(false, 0, false, false);
+      sound.updateFlight(false, 0, false);
+      sound.updateFootstep(false, dt, false);
+    } else if (activeBike && !activeInterior) {
+      // === CITY BICYCLE RIDING PHYSICS ===
+      const bk = activeBike;
+      const throttle = T.MathUtils.clamp(fwdIn, -1, 1);
+      const steerIn = T.MathUtils.clamp(strIn, -1, 1);
+      if (Math.abs(throttle) > 0.05) bk.speed += throttle * 14 * dt;
+      else bk.speed *= Math.exp(-2.8 * dt);
+      bk.speed = T.MathUtils.clamp(bk.speed, -5, 13.5);
+
+      const turnRate = 2.6 * Math.min(1, Math.abs(bk.speed) / 3.0 + 0.35);
+      bk.heading += -steerIn * turnRate * dt;
+      const nx = T.MathUtils.clamp(bk.x + Math.sin(bk.heading) * bk.speed * dt, -1080, 1080);
+      const nz = T.MathUtils.clamp(bk.z + Math.cos(bk.heading) * bk.speed * dt, -1080, 1080);
+      const colB = resolveRectColliders(nx, nz, 0.65, world.getCollidersNear(nx, nz));
+      if (isWalkableLand(colB.x, colB.z)) {
+        bk.x = colB.x;
+        bk.z = colB.z;
+      } else {
+        bk.speed = 0;
+      }
+      bk.y = surfaceHeightAt(bk.x, bk.z);
+      bk.group.position.set(bk.x, bk.y, bk.z);
+      bk.group.rotation.y = bk.heading;
+      bk.group.rotation.z = steerIn * 0.2 * Math.min(1, Math.abs(bk.speed) / 8);
+      for (const w of bk.wheels) w.rotation.x += bk.speed * dt * 2.8;
+      if (bk.crank) bk.crank.rotation.x += bk.speed * dt * 2.2;
+
+      player.x = bk.x - Math.sin(bk.heading) * 0.12;
+      player.z = bk.z - Math.cos(bk.heading) * 0.12;
+      player.y = bk.y + 0.42;
+      player.heading = bk.heading;
+      player.group.position.set(player.x, player.y, player.z);
+      player.group.rotation.y = bk.heading;
+      player.ll.rotation.x = Math.sin(elapsed * 8 * Math.min(1, Math.abs(bk.speed) / 6)) * 0.35 - 0.85;
+      player.lr.rotation.x = -Math.sin(elapsed * 8 * Math.min(1, Math.abs(bk.speed) / 6)) * 0.35 - 0.85;
+
+      sound.updateDriving(false, 0, false, false);
+      sound.updateBoat(false, 0);
+      sound.updateFlight(false, 0, false);
+      sound.updateFootstep(false, dt, false);
+    } else if (activePlane && !activeInterior) {
+      // === FLYABLE AIRPLANE FLIGHT PHYSICS ===
+      const p = activePlane;
+      const throttleIn = T.MathUtils.clamp(fwdIn, -1, 1);
+      const bankIn = T.MathUtils.clamp(strIn, -1, 1);
+      const climbBtn = !!keys.q || !!keys[' '] || touchFlags.climb;
+      const diveBtn = !!keys.z || touchFlags.descend;
+      const boostBtn = (!!keys.shift || touchFlags.boost) && p.fuel > 1;
+
+      const maxSpd = p.maxSpeed * (boostBtn ? 1.28 : 1.0);
+      if (throttleIn > 0.05) p.speed += throttleIn * (p.isJet ? 28 : 18) * dt;
+      else if (throttleIn < -0.05) p.speed += throttleIn * 22 * dt;
+      else if (!p.airborne) p.speed *= Math.exp(-0.9 * dt);
+      else p.speed *= Math.exp(-0.18 * dt);
+
+      p.speed = T.MathUtils.clamp(p.speed, 0, maxSpd);
+      if (p.speed > 2) p.fuel = Math.max(0, p.fuel - (boostBtn ? 0.45 : 0.2) * dt);
+
+      const groundY = surfaceHeightAt(p.x, p.z);
+      const turnRate = (p.airborne ? 1.35 : 1.65) * Math.min(1, p.speed / 12);
+      p.heading += -bankIn * turnRate * dt;
+
+      let targetVy = 0;
+      if (climbBtn && p.speed > 13) {
+        targetVy = Math.min(22, (p.speed - 11) * 0.72);
+        p.airborne = true;
+      } else if (diveBtn) {
+        targetVy = -20;
+      } else if (p.airborne) {
+        targetVy = p.speed < 13 ? -8.5 : 0;
+      }
+      p.vy = T.MathUtils.damp(p.vy, targetVy, 5, dt);
+
+      p.x = T.MathUtils.clamp(p.x + Math.sin(p.heading) * p.speed * dt, -1080, 1080);
+      p.z = T.MathUtils.clamp(p.z + Math.cos(p.heading) * p.speed * dt, -1080, 1080);
+      p.y = T.MathUtils.clamp(p.y + p.vy * dt, groundY, 210);
+      if (p.y <= groundY + 0.05) {
+        p.y = groundY;
+        p.vy = 0;
+        p.airborne = false;
+      } else {
+        p.airborne = true;
+      }
+
+      const targetRoll = p.airborne ? bankIn * 0.46 : bankIn * 0.05;
+      const targetPitch = p.airborne ? T.MathUtils.clamp(-p.vy * 0.025, -0.35, 0.35) : 0;
+      p.roll = T.MathUtils.damp(p.roll, targetRoll, 6, dt);
+      p.pitch = T.MathUtils.damp(p.pitch, targetPitch, 6, dt);
+
+      p.group.position.set(p.x, p.y, p.z);
+      p.group.rotation.order = 'YXZ';
+      p.group.rotation.y = p.heading;
+      p.group.rotation.x = p.pitch;
+      p.group.rotation.z = p.roll;
+
+      if (p.prop) p.prop.rotation.z += (4 + p.speed * 1.1) * dt;
+      if (boostBtn && p.speed > 10 && Math.random() < 0.85) {
+        const bx = p.x - Math.sin(p.heading) * 4.2;
+        const bz = p.z - Math.cos(p.heading) * 4.2;
+        world.spawnParticle(bx, p.y + 1.1, bz, 0, 0.2, 0, 0x38bdf8, 0.4, 0.75);
+      }
+
+      player.x = p.x;
+      player.z = p.z;
+      player.y = p.y;
+      const altM = Math.max(0, Math.round(p.y - groundY));
+      $('speed-val').textContent = Math.round(p.speed * 5.2);
+      $('alt-val').textContent = `${altM}m`;
+      $('alt-bar').style.width = `${Math.min(100, (altM / 200) * 100)}%`;
+      $('fuel-pct').textContent = `${Math.round(p.fuel)}%`;
+      $('fuel-bar').style.width = `${p.fuel}%`;
+      $('car-hp-pct').textContent = `${Math.round(p.health)}%`;
+      $('car-hp-bar').style.width = `${p.health}%`;
+
+      sound.updateFlight(true, Math.min(1, p.speed / p.maxSpeed), p.isJet);
+      sound.updateFootstep(false, dt, false);
+    } else if (activeCar && !activeInterior) {
+      // === DRIVING PHYSICS + REAL DRIFT SLIP & SKID MARKS + SOLID COLLISIONS ===
       const car = activeCar;
       const throttle = T.MathUtils.clamp(fwdIn, -1, 1);
       const steerInput = T.MathUtils.clamp(strIn, -1, 1);
@@ -1187,7 +2611,7 @@ import { createWorld } from './src/world.js';
       const wantNitro = (!!keys.shift || touchFlags.nitro) && car.nitro > 4 && throttle > 0.1 && hasFuel;
 
       if (Math.abs(throttle) > 0.1 && hasFuel) {
-        car.fuel = Math.max(0, car.fuel - (0.35 + (wantNitro ? 0.9 : 0.25)) * dt);
+        car.fuel = Math.max(0, car.fuel - (0.32 + (wantNitro ? 0.85 : 0.22)) * dt);
         if (car.fuel <= 0.5) say('Out of fuel! Visit VoltFuel Station (limp mode active).');
       }
 
@@ -1201,102 +2625,72 @@ import { createWorld } from './src/world.js';
       }
 
       const healthFactor = car.health < 15 ? 0.45 : 1.0;
-      const fuelFactor = hasFuel ? 1.0 : 0.28;
-      const topSpd = car.maxSpeed * (wantNitro ? 1.48 : 1.0) * healthFactor * fuelFactor;
-      const accel = (wantNitro ? 36 : 22) * healthFactor * fuelFactor;
+      const fuelFactor = hasFuel ? 1.0 : 0.30;
+      const topSpd = car.maxSpeed * (wantNitro ? 1.42 : 1.0) * healthFactor * fuelFactor;
+      const accel = (wantNitro ? 34 : 21) * healthFactor * fuelFactor;
 
       if (Math.abs(throttle) > 0.05) {
         car.speed += throttle * accel * dt;
       } else {
         car.speed *= Math.exp(-2.6 * dt);
       }
-      if (handbrake) car.speed *= Math.exp(-1.9 * dt);
+      if (handbrake) car.speed *= Math.exp(-1.55 * dt);
       car.speed = T.MathUtils.clamp(car.speed, -12, topSpd);
 
-      const targetSteer = -steerInput * 0.52;
-      car.steerAngle = T.MathUtils.damp(car.steerAngle, targetSteer, 10, dt);
       const speedFactor = Math.min(1, Math.abs(car.speed) / 5.5);
       const dirSign = car.speed >= -0.1 ? 1 : -1;
-      const turnRate = (handbrake ? 3.2 : 2.2) * speedFactor * dirSign;
+      const isDrifting = (handbrake || Math.abs(steerInput) > 0.72) && Math.abs(car.speed) > 9.5;
+      const turnRate = (isDrifting ? 3.25 : 2.15) * speedFactor * dirSign;
       car.heading += -steerInput * turnRate * dt;
 
-      const vx = Math.sin(car.heading) * car.speed;
-      const vz = Math.cos(car.heading) * car.speed;
-      let nx = T.MathUtils.clamp(car.x + vx * dt, -212, 202);
-      let nz = T.MathUtils.clamp(car.z + vz * dt, -192, 162);
+      // Lateral Drift Slip & Tail Yaw Kick
+      const targetDrift = isDrifting ? -steerInput * 0.36 * dirSign : 0;
+      car.driftAngle = T.MathUtils.damp(car.driftAngle || 0, targetDrift, 8, dt);
 
-      const col = resolveRectColliders(nx, nz, 1.85, world.buildingColliders);
-      if (col.hit) {
-        if (Math.abs(car.speed) > 13 && !car._crashCd) {
-          car._crashCd = 0.6;
-          const dmg = Math.min(26, Math.round((Math.abs(car.speed) - 10) * 1.3));
-          car.health = Math.max(5, car.health - dmg);
-          sound.playCrash();
-          for (let s = 0; s < 5; s++) {
-            world.spawnParticle(car.x, car.y + 0.6, car.z, (Math.random() - 0.5) * 4, 2 + Math.random() * 2, (Math.random() - 0.5) * 4, 0xfbbf24, 0.35, 0.35);
-          }
-          if (car.health < 35) say('Vehicle damaged! Visit MechBot Repair Garage.');
-        }
-        car.speed *= 0.42;
-      }
-      if (car._crashCd > 0) car._crashCd -= dt;
-      car.x = col.x;
-      car.z = col.z;
+      const moveHeading = car.heading - car.driftAngle * 0.48;
+      const vx = Math.sin(moveHeading) * car.speed;
+      const vz = Math.cos(moveHeading) * car.speed;
+      const nx = T.MathUtils.clamp(car.x + vx * dt, -1080, 1080);
+      const nz = T.MathUtils.clamp(car.z + vz * dt, -1080, 1080);
 
-      const groundY = surfaceHeightAt(car.x, car.z);
-      let onRampHeight = groundY;
-      for (const r of world.ramps) {
-        const dx = car.x - r.x;
-        const dz = car.z - r.z;
-        const c = Math.cos(-r.rotY);
-        const s = Math.sin(-r.rotY);
-        const lx = dx * c - dz * s;
-        const lz = dx * s + dz * c;
-        if (Math.abs(lx) < r.halfW && Math.abs(lz) < r.halfL) {
-          const t = T.MathUtils.clamp((lz + r.halfL) / (r.halfL * 2), 0, 1);
-          const rampY = groundY + t * 1.65;
-          if (rampY > onRampHeight) onRampHeight = rampY;
-          if (t > 0.82 && Math.abs(car.speed) > 14 && !car.airborne) {
-            car.vy = Math.min(12.5, Math.abs(car.speed) * 0.36);
-            car.airborne = true;
-            car.airTime = 0;
-          }
-        }
-      }
-
-      if (car.airborne || car.y > onRampHeight) {
-        car.vy -= 24 * dt;
-        car.y += car.vy * dt;
-        car.airTime += dt;
-        if (car.y <= onRampHeight) {
-          car.y = onRampHeight;
-          if (car.airborne && car.airTime > 0.55) {
-            const bonus = Math.round(car.airTime * 30);
-            state.money += bonus;
-            state.mood = clamp100(state.mood + 10);
-            sound.playStunt();
-            say(`Mega Stunt Jump! +$${bonus}`);
-            updateHud();
-            save();
-          }
-          car.vy = 0;
-          car.airborne = false;
-        }
+      // Collide with nearby Zone Props/Buildings AND other Vehicles + Ocean Guard!
+      const colB = resolveRectColliders(nx, nz, 1.85, world.getCollidersNear(nx, nz));
+      const colV = resolveVehicleCollisions(car, colB.x, colB.z, 1.85);
+      if (!isWalkableLand(colV.x, colV.z)) {
+        car.speed *= -0.3;
       } else {
-        car.y = onRampHeight;
+        if (colB.hit || colV.hit) {
+          if (Math.abs(car.speed) > 10 && !car._crashCd) {
+            car._crashCd = 0.55;
+            const dmg = Math.min(24, Math.round((Math.abs(car.speed) - 8) * 1.3));
+            car.health = Math.max(5, car.health - dmg);
+            sound.playCrash();
+            for (let s = 0; s < 5; s++) {
+              world.spawnParticle(car.x, car.y + 0.6, car.z, (Math.random() - 0.5) * 4, 2 + Math.random() * 2, (Math.random() - 0.5) * 4, 0xfbbf24, 0.35, 0.35);
+            }
+            if (car.health < 35) say('Vehicle damaged! Visit MechBot Repair Garage.');
+          }
+          car.speed *= 0.38;
+        }
+        if (car._crashCd > 0) car._crashCd -= dt;
+        car.x = colV.x;
+        car.z = colV.z;
+        car.y = surfaceHeightAt(car.x, car.z);
       }
 
-      // Slope Pitch/Roll on Mountain Roads
+      // Terrain Pitch & Body Roll
       const hFwd = surfaceHeightAt(car.x + Math.sin(car.heading) * 1.6, car.z + Math.cos(car.heading) * 1.6);
       const hBack = surfaceHeightAt(car.x - Math.sin(car.heading) * 1.6, car.z - Math.cos(car.heading) * 1.6);
       const slopePitch = -Math.atan2(hFwd - hBack, 3.2);
 
+      const visualYaw = car.heading + car.driftAngle;
       car.group.position.set(car.x, car.y, car.z);
-      car.group.rotation.y = car.heading;
-      const pitchTilt = car.airborne ? T.MathUtils.clamp(-car.vy * 0.03, -0.25, 0.25) : slopePitch - throttle * 0.02;
-      car.group.rotation.x = T.MathUtils.damp(car.group.rotation.x, pitchTilt, 10, dt);
-      car.group.rotation.z = T.MathUtils.damp(car.group.rotation.z, steerInput * speedFactor * 0.045, 8, dt);
+      car.group.rotation.y = visualYaw;
+      car.group.rotation.x = T.MathUtils.damp(car.group.rotation.x, slopePitch - throttle * 0.02, 10, dt);
+      car.group.rotation.z = T.MathUtils.damp(car.group.rotation.z, steerInput * speedFactor * (isDrifting ? 0.08 : 0.045), 8, dt);
 
+      const targetSteer = isDrifting ? steerInput * 0.38 : -steerInput * 0.52; // counter-steer look during drift!
+      car.steerAngle = T.MathUtils.damp(car.steerAngle, targetSteer, 10, dt);
       for (const fs of car.frontSteers) fs.rotation.y = car.steerAngle;
       for (const w of car.wheels) w.rotation.x += car.speed * dt * 2.2;
 
@@ -1307,18 +2701,36 @@ import { createWorld } from './src/world.js';
       car.flameR.scale.setScalar(wantNitro ? 0.85 + Math.random() * 0.4 : 0.01);
 
       if (car.health < 45 && Math.random() < 0.3) {
-        const hx = car.x + Math.sin(car.heading) * 1.6;
-        const hz = car.z + Math.cos(car.heading) * 1.6;
+        const hx = car.x + Math.sin(visualYaw) * 1.6;
+        const hz = car.z + Math.cos(visualYaw) * 1.6;
         world.spawnParticle(hx, car.y + 0.9, hz, 0, 1.5, 0, 0x475569, 0.55, 0.6);
       }
 
-      const isDrifting = (handbrake || Math.abs(steerInput) > 0.72) && Math.abs(car.speed) > 9 && !car.airborne;
+      // Cool Drift Skid Marks + Thick Twin Tire Smoke + Sparks!
+      skidTimer += dt;
       if (isDrifting) {
-        const bx = car.x - Math.sin(car.heading) * 1.65;
-        const bz = car.z - Math.cos(car.heading) * 1.65;
-        if (Math.random() < 0.75) {
-          world.spawnParticle(bx + (Math.random() - 0.5) * 1.2, car.y + 0.2, bz + (Math.random() - 0.5) * 1.2, (Math.random() - 0.5) * 1.4, 1.3, (Math.random() - 0.5) * 1.4, 0xdbe2e8, 0.55, 0.75);
+        const rz = car.rearWheelZ ?? -1.35;
+        const trk = car.rearWheelTrack ?? 1.0;
+        const sinY = Math.sin(visualYaw);
+        const cosY = Math.cos(visualYaw);
+        const lwX = car.x + cosY * (-trk) + sinY * rz;
+        const lwZ = car.z - sinY * (-trk) + cosY * rz;
+        const rwX = car.x + cosY * trk + sinY * rz;
+        const rwZ = car.z - sinY * trk + cosY * rz;
+
+        if (skidTimer >= 0.045) {
+          skidTimer = 0;
+          world.spawnSkidMark(lwX, car.y, lwZ, moveHeading);
+          world.spawnSkidMark(rwX, car.y, rwZ, moveHeading);
         }
+        if (Math.random() < 0.85) {
+          world.spawnParticle(lwX, car.y + 0.18, lwZ, (Math.random() - 0.5) * 1.2, 1.4, (Math.random() - 0.5) * 1.2, 0xe2e8f0, 0.6, 0.8);
+          world.spawnParticle(rwX, car.y + 0.18, rwZ, (Math.random() - 0.5) * 1.2, 1.4, (Math.random() - 0.5) * 1.2, 0xe2e8f0, 0.6, 0.8);
+        }
+        if (Math.random() < 0.35) {
+          world.spawnParticle(lwX, car.y + 0.15, lwZ, -vx * 0.25, 2.2, -vz * 0.25, 0xfbbf24, 0.22, 0.25);
+        }
+
         driftRewardTimer += dt;
         if (driftRewardTimer > 1.2) {
           driftRewardTimer = 0;
@@ -1330,8 +2742,8 @@ import { createWorld } from './src/world.js';
       }
 
       if (wantNitro && Math.random() < 0.85) {
-        const bx = car.x - Math.sin(car.heading) * 2.2;
-        const bz = car.z - Math.cos(car.heading) * 2.2;
+        const bx = car.x - Math.sin(visualYaw) * 2.2;
+        const bz = car.z - Math.cos(visualYaw) * 2.2;
         world.spawnParticle(bx, car.y + 0.3, bz, -vx * 0.15, 0.5, -vz * 0.15, 0x38bdf8, 0.35, 0.55);
       }
 
@@ -1346,93 +2758,180 @@ import { createWorld } from './src/world.js';
       $('car-hp-pct').textContent = `${Math.round(car.health)}%`;
       $('car-hp-bar').style.width = `${car.health}%`;
 
-      sound.updateDriving(true, Math.min(1, Math.abs(car.speed) / 38), wantNitro, isDrifting);
-      sound.updateFootstep(false, dt);
-    } else {
+      sound.updateDriving(true, Math.min(1, Math.abs(car.speed) / 36), wantNitro, isDrifting);
+      sound.updateFootstep(false, dt, false);
+    } else if (skydiving) {
+      // === PARACHUTE SKYDIVING DESCENT ===
       const len = Math.hypot(fwdIn, strIn);
-      const moving = len > 0.06;
-      sound.updateDriving(false, 0, false, false);
-      sound.updateFootstep(moving, dt);
-
-      if (moving) {
+      if (len > 0.06) {
         const fw = fwdIn / Math.max(1, len);
         const sd = strIn / Math.max(1, len);
         const dx = sd * Math.cos(camYaw) - fw * Math.sin(camYaw);
         const dz = -sd * Math.sin(camYaw) - fw * Math.cos(camYaw);
-        const walkSpeed = keys.shift ? 7.6 : 4.9;
-        let nx = player.x + dx * walkSpeed * dt;
-        let nz = player.z + dz * walkSpeed * dt;
-
-        if (activeInterior) {
-          const z = activeInterior.zone;
-          nx = T.MathUtils.clamp(nx, z.originX - z.halfW, z.originX + z.halfW);
-          nz = T.MathUtils.clamp(nz, z.originZ - z.halfD, z.originZ + z.halfD);
-          const col = resolveRectColliders(nx, nz, 0.45, z.colliders);
-          nx = col.x;
-          nz = col.z;
-        } else {
-          nx = T.MathUtils.clamp(nx, -214, 204);
-          nz = T.MathUtils.clamp(nz, -194, 164);
-          const col = resolveRectColliders(nx, nz, 0.48, world.buildingColliders);
-          nx = col.x;
-          nz = col.z;
-        }
-
-        player.x = nx;
-        player.z = nz;
+        player.x = T.MathUtils.clamp(player.x + dx * 12.5 * dt, -1080, 1080);
+        player.z = T.MathUtils.clamp(player.z + dz * 12.5 * dt, -1080, 1080);
         player.heading = Math.atan2(dx, dz);
       }
-
-      player.y = activeInterior ? 0 : surfaceHeightAt(player.x, player.z);
-      const walkRate = keys.shift ? 14 : 9.5;
-      const walkAmp = moving ? (keys.shift ? 0.65 : 0.45) : 0;
-      const sw = Math.sin(elapsed * walkRate) * walkAmp;
-      player.ll.rotation.x = sw;
-      player.lr.rotation.x = -sw;
-      player.al.rotation.x = -sw * 0.65;
-      player.ar.rotation.x = sw * 0.65;
-      player.group.position.set(player.x, player.y + (moving ? Math.abs(Math.sin(elapsed * walkRate)) * 0.04 : 0), player.z);
+      player.y -= 6.5 * dt;
+      const groundY = surfaceHeightAt(player.x, player.z);
+      if (player.y <= groundY) {
+        player.y = groundY;
+        skydiving = false;
+        player.parachuteGroup.visible = false;
+        say('Touchdown! Safe parachute landing.');
+      }
+      player.group.position.set(player.x, player.y, player.z);
       player.group.rotation.y = player.heading;
+      player.ll.rotation.x = 0.25;
+      player.lr.rotation.x = -0.25;
+      sound.updateDriving(false, 0, false, false);
+      sound.updateFlight(false, 0, false);
+      sound.updateFootstep(false, dt, false);
+    } else {
+      // === ON-FOOT WALK / SPRINT / SIT / SLEEP ===
+      sound.updateDriving(false, 0, false, false);
+      sound.updateFlight(false, 0, false);
+
+      if (sleepAnimTimer > 0) {
+        sleepAnimTimer -= dt;
+        if (sleepAnimTimer <= 0) models.setCharacterPose(player, 'stand');
+      }
+
+      const len = Math.hypot(fwdIn, strIn);
+      const moving = len > 0.06;
+
+      if (sittingState && moving) {
+        sittingState = null;
+        models.setCharacterPose(player, 'stand');
+      }
+
+      if (sittingState) {
+        sound.updateFootstep(false, dt, false);
+        player.group.position.set(sittingState.x, sittingState.y - 0.14, sittingState.z);
+        player.group.rotation.y = sittingState.rotY;
+      } else if (sleepAnimTimer <= 0) {
+        const sprinting = moving && (sprintToggle || !!keys.shift);
+        sound.updateFootstep(moving, dt, sprinting);
+
+        if (moving) {
+          const fw = fwdIn / Math.max(1, len);
+          const sd = strIn / Math.max(1, len);
+          const dx = sd * Math.cos(camYaw) - fw * Math.sin(camYaw);
+          const dz = -sd * Math.sin(camYaw) - fw * Math.cos(camYaw);
+          const walkSpeed = sprinting ? 12.4 : 6.6;
+          let nx = player.x + dx * walkSpeed * dt;
+          let nz = player.z + dz * walkSpeed * dt;
+
+          if (activeInterior) {
+            const z = activeInterior.zone;
+            nx = T.MathUtils.clamp(nx, z.originX - z.halfW, z.originX + z.halfW);
+            nz = T.MathUtils.clamp(nz, z.originZ - z.halfD, z.originZ + z.halfD);
+            const col = resolveRectColliders(nx, nz, 0.45, z.colliders);
+            nx = col.x;
+            nz = col.z;
+          } else if (player.y > 20) {
+            // Safe guardrails on 40F Skyscraper Skydeck Observatory!
+            nx = T.MathUtils.clamp(nx, -59.5, -43.2);
+            nz = T.MathUtils.clamp(nz, -58.5, -45.5);
+          } else {
+            nx = T.MathUtils.clamp(nx, -1080, 1080);
+            nz = T.MathUtils.clamp(nz, -1080, 1080);
+            const col = resolveRectColliders(nx, nz, 0.48, world.getCollidersNear(nx, nz));
+            const colCars = resolveVehicleCollisions(null, col.x, col.z, 0.55);
+            if (isWalkableLand(colCars.x, colCars.z)) {
+              nx = colCars.x;
+              nz = colCars.z;
+            } else {
+              nx = player.x;
+              nz = player.z;
+            }
+          }
+
+          player.x = nx;
+          player.z = nz;
+          player.heading = Math.atan2(dx, dz);
+
+          if (sprinting && Math.random() < 0.35 && !activeInterior) {
+            world.spawnParticle(player.x, player.y + 0.1, player.z, -dx * 0.4, 0.7, -dz * 0.4, 0xd6d3d1, 0.35, 0.35);
+          }
+        }
+
+        player.y = activeInterior ? 0 : surfaceHeightAt(player.x, player.z, player.y > 20);
+        const walkRate = (sprintToggle || keys.shift) ? 17.5 : 10.2;
+        const walkAmp = moving ? ((sprintToggle || keys.shift) ? 1.08 : 0.52) : 0;
+        const sw = Math.sin(elapsed * walkRate) * walkAmp;
+        player.torso.rotation.x = T.MathUtils.damp(player.torso.rotation.x, (moving && (sprintToggle || keys.shift)) ? 0.30 : (moving ? 0.04 : 0), 12, dt);
+        player.ll.rotation.x = sw;
+        player.lr.rotation.x = -sw;
+        player.al.rotation.x = -sw * ((sprintToggle || keys.shift) ? 0.95 : 0.65);
+        player.ar.rotation.x = sw * ((sprintToggle || keys.shift) ? 0.95 : 0.65);
+        const bounce = moving ? Math.abs(Math.sin(elapsed * walkRate)) * ((sprintToggle || keys.shift) ? 0.14 : 0.05) : 0;
+        player.group.position.set(player.x, player.y + bounce, player.z);
+        player.group.rotation.y = player.heading;
+      }
     }
 
-    // Stadium 5v5 Football Match Proximity & Update
+    // === STADIUM 5v5 FOOTBALL MATCH + 60-SECOND LEAVE AUTO-END ===
     const st = world.stadium;
-    const onPitch = !activeInterior && !activeCar &&
+    const onPitch = !activeInterior && !activeCar && !activePlane &&
       Math.abs(player.x - st.centerX) < st.halfW + 1.5 &&
       Math.abs(player.z - st.centerZ) < st.halfD + 1.5;
 
-    if (onPitch !== matchState.active) {
-      matchState.active = onPitch;
-      matchHudEl.classList.toggle('hidden', !onPitch);
-      $('btn-kick').classList.toggle('hidden', !onPitch);
-      if (onPitch) {
+    if (onPitch) {
+      if (!matchState.active) {
+        matchState.active = true;
+        matchState.joined = true;
+        matchLeaveTimer = 0;
+        matchHudEl.classList.remove('hidden');
+        $('btn-kick').classList.remove('hidden');
         updateMatchHudText();
         say('Joined Apex Arena 5v5! Blue vs Red — First to 3 goals wins! (Space: Shoot)');
       }
+      matchLeaveTimer = 0;
+    } else {
+      if (matchState.active) {
+        matchState.active = false;
+        $('btn-kick').classList.add('hidden');
+      }
+      if (matchState.joined) {
+        matchLeaveTimer += dt;
+        const left = Math.max(0, Math.ceil(LEAVE_LIMIT - matchLeaveTimer));
+        updateMatchHudText(left);
+        if (matchLeaveTimer >= LEAVE_LIMIT) {
+          matchState.joined = false;
+          matchState.blue = 0;
+          matchState.red = 0;
+          matchLeaveTimer = 0;
+          matchHudEl.classList.add('hidden');
+          say('5v5 match ended — left Apex Arena for 60 seconds.');
+        }
+      }
     }
 
-    if (!activeInterior) {
+    if (!activeInterior && Math.hypot(focusX - st.centerX, focusZ - st.centerZ) < 160) {
       world.updateFootballMatch(dt, elapsed, player, matchState.active, (scorerTeam) => {
         if (scorerTeam === 'blue') matchState.blue += 1;
         else matchState.red += 1;
         updateMatchHudText();
-        if (matchState.active) {
-          sound.playGoal();
+        if (matchState.active || matchState.joined) {
+          if (matchState.active) sound.playGoal();
           if (matchState.blue >= 3) {
-            state.money += 150;
-            state.mood = clamp100(state.mood + 35);
-            say('BLUE TEAM WINS 5v5 MATCH! (+$150 Prize)');
+            if (matchState.active) {
+              state.money += 150;
+              state.mood = clamp100(state.mood + 35);
+              say('BLUE TEAM WINS 5v5 MATCH! (+$150 Prize)');
+              updateHud();
+              save();
+            }
             matchState.blue = 0;
             matchState.red = 0;
             updateMatchHudText();
-            updateHud();
-            save();
           } else if (matchState.red >= 3) {
-            say('Red Team wins 3 goals! New match starting…');
+            if (matchState.active) say('Red Team wins 3 goals! New match starting…');
             matchState.blue = 0;
             matchState.red = 0;
             updateMatchHudText();
-          } else {
+          } else if (matchState.active) {
             say(`GOAL! ${scorerTeam === 'blue' ? 'Blue' : 'Red'} Team scores! (${matchState.blue} - ${matchState.red})`);
           }
         } else if (matchState.blue >= 3 || matchState.red >= 3) {
@@ -1442,8 +2941,8 @@ import { createWorld } from './src/world.js';
       });
     }
 
-    // Drive-Thru, Fuel Station, Repair Garage & Race Grid proximity checks
-    if (!activeInterior) {
+    // Drive-Thru, Fuel Station, Repair Garage, Nurburg Grid & Kart Grid checks
+    if (!activeInterior && !activePlane && !activeShip && !activeBike) {
       const dtPos = world.driveThru.driveThruPos;
       const nowInLane = Math.hypot(player.x - dtPos.x, player.z - dtPos.z) < 5.2;
       if (nowInLane !== inDriveThru) {
@@ -1453,12 +2952,13 @@ import { createWorld } from './src/world.js';
       }
 
       nearFuelStation = activeCar
-        ? world.fuelStations.find((fs) => Math.hypot(activeCar.x - fs.triggerPos.x, activeCar.z - fs.triggerPos.z) < 5.4) || null
+        ? world.fuelStations.find((fs) => Math.hypot(activeCar.x - fs.triggerPos.x, activeCar.z - fs.triggerPos.z) < 5.5) || null
         : null;
       nearRepairGarage = activeCar
-        ? world.repairGarages.find((rg) => Math.hypot(activeCar.x - rg.triggerPos.x, activeCar.z - rg.triggerPos.z) < 5.6) || null
+        ? world.repairGarages.find((rg) => Math.hypot(activeCar.x - rg.triggerPos.x, activeCar.z - rg.triggerPos.z) < 5.8) || null
         : null;
-      nearRaceGrid = !!(activeCar && !raceState.active && Math.hypot(activeCar.x - world.raceStartPos.x, activeCar.z - world.raceStartPos.z) < 7.5);
+      nearRaceGrid = !!(activeCar && !raceState.active && Math.hypot(activeCar.x - world.raceStartPos.x, activeCar.z - world.raceStartPos.z) < 7.8);
+      nearKartGrid = !!(activeCar && activeCar.variant === 'kart' && !kartState.active && Math.hypot(activeCar.x - (-116), activeCar.z - 126) < 7.2);
     } else {
       if (inDriveThru) {
         inDriveThru = false;
@@ -1467,10 +2967,11 @@ import { createWorld } from './src/world.js';
       nearFuelStation = null;
       nearRepairGarage = null;
       nearRaceGrid = false;
+      nearKartGrid = false;
     }
 
-    // Traffic, Race Rivals & Auto-Dodging Pedestrians/Robots
-    world.updateTrafficAndPedestrians(dt, elapsed, activeCar, raceState.active);
+    // Traffic, Buses, Race Rivals, Kart Rivals & Auto-Dodging Pedestrians/Robots
+    world.updateTrafficAndPedestrians(dt, elapsed, activeCar, raceState.active || kartState.active);
 
     // Collectibles
     if (!activeInterior) {
@@ -1479,7 +2980,7 @@ import { createWorld } from './src/world.js';
         c.mesh.rotation.y += dt * 2.3;
         c.mesh.position.y = c.baseY + Math.sin(elapsed * 3 + c.id) * 0.22;
         const d = Math.hypot(player.x - c.mesh.position.x, player.z - c.mesh.position.z);
-        if (d < (activeCar ? 2.8 : 1.5)) {
+        if (d < (activeCar ? 2.8 : 1.6)) {
           c.collected = true;
           c.mesh.visible = false;
           state.stars += 1;
@@ -1501,7 +3002,7 @@ import { createWorld } from './src/world.js';
 
     // Nearest Interactable & HUD Place Label
     near = null;
-    if (!activeCar) {
+    if (!activeCar && !activePlane && !activeBike && !activeShip && !skydiving && !elevatorRide) {
       let best = 999;
       if (activeInterior) {
         for (const item of activeInterior.zone.interactables) {
@@ -1509,19 +3010,43 @@ import { createWorld } from './src/world.js';
           if (d < item.r && d < best) { near = item; best = d; }
         }
         const intNames = {
-          home: 'Home Villa (Indoors)',
-          shop: 'FreshMart (Indoors)',
-          cafe: 'Horizon Café (Indoors)',
-          clothes: 'Aura Boutique (Indoors)',
-          cinema: 'Starlight Cinema (Indoors)',
+          home: 'Home Villa (1st-Person)',
+          shop: 'FreshMart (1st-Person)',
+          cafe: 'Horizon Café (1st-Person)',
+          clothes: 'Aura Boutique (1st-Person)',
+          cinema: 'Starlight Cinema (1st-Person)',
+          cityhall: 'Novaterra City Hall (1st-Person)',
+          skyscraper: 'Grand Skyscraper Lobby (1st-Person)',
         };
         $('place').textContent = intNames[activeInterior.key] || 'Indoors';
       } else {
+        for (const pl of world.flyablePlanes) {
+          const d = Math.hypot(player.x - pl.x, player.z - pl.z);
+          if (d < 5.2 && d < best) { near = { type: 'plane', name: `Fly ${pl.name}`, plane: pl }; best = d; }
+        }
+        for (const sh of world.ships) {
+          const d = Math.hypot(player.x - sh.x, player.z - sh.z);
+          if (d < 6.4 && d < best) { near = { type: 'ship', name: `Board ${sh.name}`, ship: sh }; best = d; }
+        }
+        for (const bk of world.bicycles) {
+          const d = Math.hypot(player.x - bk.x, player.z - bk.z);
+          if (d < 2.6 && d < best) { near = { type: 'bike', name: `Ride ${bk.name}`, bike: bk }; best = d; }
+        }
         for (const car of world.cars) {
           const d = Math.hypot(player.x - car.x, player.z - car.z);
           if (d < 3.4 && d < best) { near = { type: 'car', name: `Drive ${car.name}`, car }; best = d; }
         }
+        for (const rn of world.resourceNodes) {
+          if (rn.cooldown > 0 || !rn.mesh.visible) continue;
+          const d = Math.hypot(player.x - rn.x, player.z - rn.z);
+          if (d < 2.8 && d < best) {
+            const labels = { wood: 'Gather Wood Log', iron: 'Mine Iron Ore', rubber: 'Collect Rubber', plastic: 'Collect Plastic' };
+            near = { type: 'resource', name: labels[rn.kind] || 'Gather Resource', node: rn };
+            best = d;
+          }
+        }
         for (const pl of world.outsidePlaces) {
+          if (pl.minY !== undefined && (player.y < pl.minY || player.y > pl.maxY)) continue;
           const d = Math.hypot(player.x - pl.x, player.z - pl.z);
           if (d < pl.r && d < best) { near = pl; best = d; }
         }
@@ -1534,10 +3059,25 @@ import { createWorld } from './src/world.js';
         }
         $('place').textContent = inDriveThru
           ? 'ByteBurger Drive-Thru'
-          : near
-            ? near.name
-            : world.getDistrictName(player.x, player.z);
+          : sittingState
+            ? 'Seated (Move to stand)'
+            : player.y > 20
+              ? 'Grand Skyscraper 40F Skydeck'
+              : near
+                ? near.name
+                : world.getDistrictName(player.x, player.z);
       }
+    } else if (elevatorRide) {
+      $('place').textContent = `Glass Elevator · ${Math.round((world.elevatorSystem.y / world.elevatorSystem.topY) * 40)}F`;
+    } else if (activeShip) {
+      $('place').textContent = `Sea · ${activeShip.name}`;
+    } else if (activeBike) {
+      $('place').textContent = `${world.getDistrictName(activeBike.x, activeBike.z)} · ${activeBike.name}`;
+    } else if (activePlane) {
+      const alt = Math.max(0, Math.round(activePlane.y - surfaceHeightAt(activePlane.x, activePlane.z)));
+      $('place').textContent = `Sky · ${activePlane.name} (${alt}m)`;
+    } else if (skydiving) {
+      $('place').textContent = 'Skydiving · Parachute Active';
     } else {
       $('place').textContent = inDriveThru
         ? 'ByteBurger Drive-Thru'
@@ -1549,37 +3089,48 @@ import { createWorld } from './src/world.js';
     }
 
     const nearEl = $('near');
-    const promptMsg = near
-      ? `E — ${near.name}`
-      : nearFuelStation
-        ? 'E — Refuel at VoltFuel ($20)'
-        : nearRepairGarage
-          ? 'E — Repair Vehicle at MechBot ($35)'
-          : nearRaceGrid
-            ? 'E — Start Nurburg 2-Lap Race'
-            : '';
+    const promptMsg = sittingState
+      ? 'Move or Press E — Stand Up'
+      : near
+        ? `E — ${near.name}`
+        : nearFuelStation
+          ? 'E — Refuel at VoltFuel ($20)'
+          : nearRepairGarage
+            ? 'E — Repair Vehicle at MechBot ($35)'
+            : nearRaceGrid
+              ? 'E — Start Nurburg 2-Lap Race'
+              : nearKartGrid
+                ? 'E — Start Apex 3-Lap Kart Race'
+                : '';
     nearEl.classList.toggle('on', !!promptMsg && !inDriveThru);
     nearEl.textContent = promptMsg;
 
-    if (!activeCar) {
-      $('action').textContent = near ? `${near.name} (E)` : 'Interact (E)';
+    if (activeShip) {
+      $('action').textContent = 'Disembark Shore (E)';
+    } else if (activeBike) {
+      $('action').textContent = 'Dismount Bike (E)';
+    } else if (activePlane) {
+      const alt = activePlane.y - surfaceHeightAt(activePlane.x, activePlane.z);
+      $('action').textContent = alt > 3.5 ? 'Parachute Eject (E)' : 'Exit Plane (E)';
+    } else if (!activeCar) {
+      $('action').textContent = sittingState ? 'Stand Up (E)' : (near ? `${near.name} (E)` : 'Interact (E)');
     } else if (inDriveThru) {
       $('action').textContent = 'Order Burger (E)';
     } else if (nearFuelStation) {
       $('action').textContent = 'Refuel $20 (E)';
     } else if (nearRepairGarage) {
       $('action').textContent = 'Repair $35 (E)';
-    } else if (nearRaceGrid) {
+    } else if (nearRaceGrid || nearKartGrid) {
       $('action').textContent = 'Start Race (E)';
     } else {
       $('action').textContent = 'Exit Car (E)';
     }
 
-    // Very Slow Needs Decay so players explore freely for a long time!
-    if (needsTimer > 45) {
+    // Slow Needs Decay
+    if (needsTimer > 50) {
       needsTimer = 0;
-      state.hunger = clamp100(state.hunger - 0.45);
-      state.energy = clamp100(state.energy - 0.35);
+      state.hunger = clamp100(state.hunger - 0.4);
+      state.energy = clamp100(state.energy - 0.3);
       updateHud();
       save();
     }
@@ -1589,27 +3140,51 @@ import { createWorld } from './src/world.js';
       drawMinimap();
     }
 
-    // Smooth Damped Camera
-    const targetX = activeCar ? activeCar.x : player.x;
-    const targetY = (activeCar ? activeCar.y + 1.15 : player.y + 1.45);
-    const targetZ = activeCar ? activeCar.z : player.z;
+    // Smooth Damped Camera (Automatic 1st-Person indoors!)
+    const targetX = activePlane ? activePlane.x : (activeShip ? activeShip.x : (activeCar ? activeCar.x : (activeBike ? activeBike.x : player.x)));
+    const targetY = activePlane ? activePlane.y + 1.4 : (activeShip ? activeShip.y + 1.5 : (activeCar ? activeCar.y + 1.15 : (activeBike ? activeBike.y + 1.3 : player.y + 1.45)));
+    const targetZ = activePlane ? activePlane.z : (activeShip ? activeShip.z : (activeCar ? activeCar.z : (activeBike ? activeBike.z : player.z)));
     _targetPos.set(targetX, targetY, targetZ);
 
     let desiredFov = 58;
     if (activeInterior) {
-      _desiredCamPos.set(
-        targetX + Math.sin(camYaw) * 6.2,
-        Math.min(4.8, 2.3 + camPitch * 2.8),
-        targetZ + Math.cos(camYaw) * 6.2
+      // Pure 1st-person eye-level camera indoors!
+      const eyeY = 1.66;
+      const pitchOff = (camPitch - 0.25) * 4.5;
+      _desiredCamPos.set(player.x, eyeY, player.z);
+      _targetPos.set(
+        player.x - Math.sin(camYaw) * 8,
+        eyeY - pitchOff,
+        player.z - Math.cos(camYaw) * 8
       );
-      desiredFov = 62;
+      desiredFov = 68;
+      camPos.copy(_desiredCamPos);
+      camLook.copy(_targetPos);
+    } else if (activePlane) {
+      const followYaw = activePlane.heading + Math.PI;
+      const spdRatio = Math.min(1, activePlane.speed / activePlane.maxSpeed);
+      const dist = camMode === 1 ? 13.5 : 17.5 + spdRatio * 3.5;
+      _desiredCamPos.set(
+        targetX + Math.sin(followYaw) * dist,
+        targetY + 5.2 + camPitch * 4.5,
+        targetZ + Math.cos(followYaw) * dist
+      );
+      desiredFov = 62 + spdRatio * 14;
+    } else if (activeShip) {
+      const followYaw = activeShip.heading + Math.PI;
+      _desiredCamPos.set(
+        targetX + Math.sin(followYaw) * 14.5,
+        targetY + 5.0 + camPitch * 3.5,
+        targetZ + Math.cos(followYaw) * 14.5
+      );
+      desiredFov = 64;
     } else if (camMode === 2) {
       const dist = activeCar ? 19 : 14;
       _desiredCamPos.set(targetX + Math.sin(camYaw) * 4, targetY + dist, targetZ + Math.cos(camYaw) * 9);
       desiredFov = 54;
     } else if (activeCar) {
       const followYaw = activeCar.heading + Math.PI;
-      const spdRatio = Math.min(1, Math.abs(activeCar.speed) / 38);
+      const spdRatio = Math.min(1, Math.abs(activeCar.speed) / 36);
       const dist = camMode === 1 ? 6.8 : 9.4 + spdRatio * 1.6;
       const height = camMode === 1 ? 2.5 : 3.7 + camPitch * 2.5;
       _desiredCamPos.set(
@@ -1619,21 +3194,25 @@ import { createWorld } from './src/world.js';
       );
       desiredFov = 58 + spdRatio * 14 + (activeCar._wasNitro ? 6 : 0);
     } else {
-      const dist = camMode === 1 ? 5.6 : 8.6;
+      const dist = camMode === 1 ? 5.6 : (activeBike ? 7.2 : (skydiving ? 10.5 : 8.6));
+      const sprinting = sprintToggle || !!keys.shift;
       _desiredCamPos.set(
         targetX + Math.sin(camYaw) * dist,
-        targetY + 2.4 + camPitch * 4.5,
+        targetY + (skydiving ? 3.8 : 2.4) + camPitch * 4.5,
         targetZ + Math.cos(camYaw) * dist
       );
+      desiredFov = skydiving ? 68 : (sprinting ? 65 : 58);
     }
 
-    const dampLambda = activeCar ? 7.5 : 9.5;
-    camPos.x = T.MathUtils.damp(camPos.x, _desiredCamPos.x, dampLambda, dt);
-    camPos.y = T.MathUtils.damp(camPos.y, _desiredCamPos.y, dampLambda, dt);
-    camPos.z = T.MathUtils.damp(camPos.z, _desiredCamPos.z, dampLambda, dt);
-    camLook.x = T.MathUtils.damp(camLook.x, _targetPos.x, 12, dt);
-    camLook.y = T.MathUtils.damp(camLook.y, _targetPos.y, 12, dt);
-    camLook.z = T.MathUtils.damp(camLook.z, _targetPos.z, 12, dt);
+    if (!activeInterior) {
+      const dampLambda = activePlane ? 6.5 : (activeCar ? 7.5 : 9.5);
+      camPos.x = T.MathUtils.damp(camPos.x, _desiredCamPos.x, dampLambda, dt);
+      camPos.y = T.MathUtils.damp(camPos.y, _desiredCamPos.y, dampLambda, dt);
+      camPos.z = T.MathUtils.damp(camPos.z, _desiredCamPos.z, dampLambda, dt);
+      camLook.x = T.MathUtils.damp(camLook.x, _targetPos.x, 12, dt);
+      camLook.y = T.MathUtils.damp(camLook.y, _targetPos.y, 12, dt);
+      camLook.z = T.MathUtils.damp(camLook.z, _targetPos.z, 12, dt);
+    }
 
     if (Math.abs(camera.fov - desiredFov) > 0.05) {
       camera.fov = T.MathUtils.damp(camera.fov, desiredFov, 6, dt);
@@ -1690,14 +3269,29 @@ import { createWorld } from './src/world.js';
     renderer.compile(scene, camera);
   }
 
+  // Restore saved custom cottages & pitched camping tents
+  for (const plot of world.buildPlots) {
+    if (state.builtPlots.includes(plot.id)) buildHouseAtPlot(plot, true);
+  }
+  for (const pt of state.pitchedTents) {
+    pitchTentAt(pt.x, pt.y || 0, pt.z, pt.rotY || 0, false);
+  }
+
+  buildCityDirectory();
+  syncSprintUI();
   world.updateCulling(player.x, player.z, state.renderDist);
   updateHud();
   drawMinimap();
   loading.style.display = 'none';
-  say('Welcome to Novaterra! Press M for Missions or Esc for Settings.');
+  say('Welcome to Novaterra! Press P for Phone (ChatsApp), I for Bag, or E to enter buildings & vehicles!');
   tick();
 
   if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
-    navigator.serviceWorker.register('./sw.js').catch(() => {});
+    navigator.serviceWorker.getRegistrations().then((regs) => {
+      regs.forEach((r) => r.unregister().catch(() => {}));
+    }).catch(() => {});
+  }
+  if ('caches' in window) {
+    caches.keys().then((keys) => keys.forEach((k) => caches.delete(k))).catch(() => {});
   }
 })();

@@ -4,69 +4,75 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
   <meta name="theme-color" content="#0b111a">
-  <meta name="description" content="Novaterra 3D — Open-world city life, Nurburg Apex Ring racing, 5v5 football stadium, driveable mountains, robots, and interiors.">
+  <meta name="description" content="Novaterra 3D — 15-city open-world country, flyable aircraft, 9 vehicle classes, Nurburg Apex Ring racing, 5v5 stadium, robots, and interiors.">
   <meta property="og:title" content="Novaterra Open World 3D">
-  <meta property="og:description" content="Explore Novaterra Downtown, Emerald Harbor, Timberpeak Alps, Nurburg Apex Ring, and Apex Arena 5v5.">
+  <meta property="og:description" content="Explore 15 cities across Novaterra, drive supercars and 6x6 trucks, fly jets, race at Nurburg Ring, and play 5v5 football.">
   <link rel="manifest" href="./manifest.json">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="./style.css">
+  <link rel="stylesheet" href="./style.css?v=16">
   <title>Novaterra Open World 3D</title>
 </head>
 <body>
   <div id="loading">
     <div class="load-box">
-      <b>Loading Novaterra World</b>
-      <p>Preparing districts, circuits, stadium, and interiors…</p>
+      <b>Loading Republic of Novaterra</b>
+      <p>Preparing 15 cities, airports, circuits, stadium, and interiors…</p>
     </div>
   </div>
   <div id="fade"></div>
 
   <main id="ui">
-    <!-- Top Bar: Left Wallet + District/Clock (NO Title), Right Missions + Settings -->
+    <!-- Top Bar: Left Wallet + District/Weekday/Clock, Right Phone/Bag/Missions/Settings -->
     <div class="hud-top">
       <div class="hud-left">
         <div class="top-chip">
-          <strong class="money-val">$<span id="money">350</span></strong>
+          <strong class="money-val">$<span id="money">450</span></strong>
           <span class="sep">/</span>
-          <span id="place" class="place-txt">Novaterra Downtown</span>
+          <span id="place" class="place-txt">Novaterra Capital</span>
+          <span class="sep">·</span>
+          <span id="weekday">Monday</span>
           <span class="sep">·</span>
           <span id="period">Day</span>
           <span id="time">09:15</span>
         </div>
         <div id="taxi-status" class="banner-chip hidden">Metro Cab: Searching passenger</div>
-        <div id="race-hud" class="banner-chip race-chip hidden">Lap 1/2 · Pos 1/4 · 00:00.0</div>
+        <div id="race-hud" class="banner-chip race-chip hidden">Lap 1/2 · Pos 1/4 · 0.0s</div>
+        <div id="kart-hud" class="banner-chip race-chip hidden">Kart Lap 1/3 · Pos 1/4 · 0.0s</div>
         <div id="match-hud" class="banner-chip match-chip hidden">Apex Arena 5v5 · Blue 0 - 0 Red (First to 3)</div>
       </div>
 
       <div class="hud-right">
-        <button type="button" id="btn-missions" class="app-btn" title="Open Missions (M)">Missions (M)</button>
+        <button type="button" id="btn-phone" class="app-btn" title="Open Pocket Phone, ChatsApp & Passport (P)">Phone (P)</button>
+        <button type="button" id="btn-inventory" class="app-btn" title="Open Pocket Inventory & Tools (I)">Bag (I)</button>
+        <button type="button" id="btn-missions" class="app-btn" title="Open Missions & 15-City GPS (M)">Missions (M)</button>
         <button type="button" id="btn-settings" class="app-btn primary-chip" title="Open Settings & Controls Guide (Esc)">Settings</button>
       </div>
     </div>
 
-    <!-- Right-Middle Stack: Live City Map + Vitals Below Map (+ Drive Telemetry) -->
+    <!-- Right-Middle Stack: Live GPS Map (Local / 15-City Country) + Vitals Below Map -->
     <aside class="right-rail" id="right-rail">
       <div class="rail-card">
         <div class="minimap-head">
-          <span>City Map</span>
+          <span>GPS Map</span>
+          <button type="button" id="btn-map-zoom" class="map-zoom-btn" title="Switch Local / Country Map (G)">Local</button>
           <small id="map-coords">0, 0</small>
         </div>
-        <canvas id="minimap" width="172" height="172"></canvas>
+        <canvas id="minimap" width="174" height="174"></canvas>
       </div>
 
       <section class="rail-card vitals-card">
         <div class="stat">
-          <div class="stat-head"><span>Energy</span><b id="energy-v">90</b></div>
+          <div class="stat-head"><span>Energy</span><b id="energy-v">92</b></div>
           <i><em id="energy"></em></i>
         </div>
         <div class="stat">
-          <div class="stat-head"><span>Mood</span><b id="mood-v">85</b></div>
+          <div class="stat-head"><span>Mood</span><b id="mood-v">88</b></div>
           <i><em id="mood"></em></i>
         </div>
         <div class="stat">
-          <div class="stat-head"><span>Hunger</span><b id="hunger-v">85</b></div>
+          <div class="stat-head"><span>Hunger</span><b id="hunger-v">90</b></div>
           <i><em id="hunger"></em></i>
         </div>
       </section>
@@ -74,12 +80,16 @@
       <div id="drive-hud" class="rail-card drive-card hidden">
         <div class="speed-box">
           <span id="speed-val">0</span>
-          <small>KM/H</small>
+          <small id="speed-unit">KM/H</small>
         </div>
         <div class="mini-bars">
-          <div class="mini-row">
+          <div class="mini-row" id="nitro-row">
             <div class="mini-label"><span>Nitro</span><span id="nitro-pct">100%</span></div>
             <i><em id="nitro-bar" class="bar-cyan"></em></i>
+          </div>
+          <div class="mini-row hidden" id="alt-row">
+            <div class="mini-label"><span>Altitude</span><span id="alt-val">0m</span></div>
+            <i><em id="alt-bar" class="bar-cyan"></em></i>
           </div>
           <div class="mini-row">
             <div class="mini-label"><span>Fuel</span><span id="fuel-pct">100%</span></div>
@@ -96,7 +106,7 @@
     <div id="toast"></div>
     <div id="near"></div>
 
-    <!-- ByteBurger Drive-Thru Dock (Order from inside Car) -->
+    <!-- ByteBurger Drive-Thru Dock -->
     <div id="drivethru-panel" class="modal-dock hidden">
       <div class="modal-head">
         <b>ByteBurger · Drive-Thru Window</b>
@@ -109,7 +119,7 @@
       </div>
     </div>
 
-    <!-- Aura Boutique Outfit & Avatar Modal -->
+    <!-- Aura Boutique Outfit Modal -->
     <div id="clothes-panel" class="modal-dock hidden">
       <div class="modal-head">
         <b>Aura Boutique · Wardrobe</b>
@@ -151,59 +161,206 @@
       </div>
     </div>
 
-    <!-- Missions Hub Modal (Shortcut: M) -->
+    <!-- Pocket Smartphone: ChatsApp + Republic Passport Modal (Shortcut: P) -->
+    <div id="phone-modal" class="app-modal hidden" role="dialog" aria-label="Smartphone">
+      <div class="modal-card phone-card">
+        <div class="modal-title-row">
+          <div>
+            <h2>Novaterra Phone · ChatsApp & ID</h2>
+            <p id="phone-sub">Instant friend messaging & official Republic Passport</p>
+          </div>
+          <button type="button" id="btn-close-phone" class="close-mini">Close (P)</button>
+        </div>
+
+        <div class="phone-tabs">
+          <button type="button" class="seg-btn active" data-phone-tab="chatsapp">ChatsApp</button>
+          <button type="button" class="seg-btn" data-phone-tab="passport">Passport ID</button>
+        </div>
+
+        <div id="phone-tab-chatsapp" class="chats-layout">
+          <div id="chat-contacts" class="chat-contacts"></div>
+          <div class="chat-main">
+            <div class="chat-peer-bar">
+              <b id="chat-peer-name">Maya</b>
+              <span id="chat-peer-status">Online · Architect</span>
+            </div>
+            <div id="chat-messages" class="chat-thread"></div>
+            <div class="chat-quick-row">
+              <button type="button" class="quick-chip" data-quick="Hey! Where are you right now?">Where are you?</button>
+              <button type="button" class="quick-chip" data-quick="Want to race Go-Karts at Apex Arena?">Go-Kart Race?</button>
+              <button type="button" class="quick-chip" data-quick="Let's sail to Palm Breeze Island!">Sail Islands?</button>
+            </div>
+            <form id="chat-form" class="chat-input-row">
+              <input id="chat-input" type="text" maxlength="140" placeholder="Message on ChatsApp..." autocomplete="off">
+              <button type="submit" class="app-btn small-btn">Send</button>
+            </form>
+          </div>
+        </div>
+
+        <div id="phone-tab-passport" class="passport-wrap hidden">
+          <div class="passport-card">
+            <div class="passport-head">
+              <div>
+                <small>REPUBLIC OF NOVATERRA</small>
+                <h3>OFFICIAL CITIZEN PASSPORT</h3>
+              </div>
+              <span class="pass-badge">VERIFIED ID</span>
+            </div>
+            <div class="passport-grid">
+              <div><small>Passport No.</small><b id="pass-id">NVR-88421</b></div>
+              <div><small>Gender</small><b id="pass-gender">Male</b></div>
+              <div><small>Border Status</small><b>Clearance Approved</b></div>
+              <div><small>Building Permit</small><b id="pass-permit">Not Issued</b></div>
+              <div><small>Virtual Airlines</small><b id="pass-tickets">0 Econ · 0 VIP</b></div>
+              <div><small>Residence</small><b>Novaterra Capital</b></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Pocket Inventory & Tools Modal (Shortcut: I) -->
+    <div id="inventory-modal" class="app-modal hidden" role="dialog" aria-label="Pocket Inventory">
+      <div class="modal-card">
+        <div class="modal-title-row">
+          <div>
+            <h2>Pocket Backpack & Tools</h2>
+            <p>Select or use tools, travel tickets, documents, fish, and building materials (Zero weapons)</p>
+          </div>
+          <button type="button" id="btn-close-inventory" class="close-mini">Close (I)</button>
+        </div>
+        <div id="inv-grid" class="inv-grid"></div>
+      </div>
+    </div>
+
+    <!-- Virtual Airlines Ticket Counter Modal -->
+    <div id="airline-modal" class="app-modal hidden" role="dialog" aria-label="Virtual Airlines Counter">
+      <div class="modal-card">
+        <div class="modal-title-row">
+          <div>
+            <h2>Virtual Airlines · Ticket Counter</h2>
+            <p id="airline-owned-line">Owned Tickets: 0 Economy · 0 VIP</p>
+          </div>
+          <button type="button" id="btn-close-airline" class="close-mini">Close</button>
+        </div>
+        <div class="airline-buy-row">
+          <button type="button" id="btn-buy-econ" class="choice-btn">
+            <b>Buy Economy Ticket · $45</b><br>
+            <span>Standard commercial flight to any city</span>
+          </button>
+          <button type="button" id="btn-buy-vip" class="choice-btn vip-btn">
+            <b>Buy VIP First-Class Ticket · $110</b><br>
+            <span>SkyLounge dining + Mood +35 & Energy +25</span>
+          </button>
+        </div>
+        <div class="settings-section">
+          <h3>Select Destination City (Requires 1 Ticket)</h3>
+          <div id="airline-dest-grid" class="city-grid"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Novaterra City Hall Permits Modal -->
+    <div id="cityhall-modal" class="app-modal hidden" role="dialog" aria-label="City Hall Permits">
+      <div class="modal-card">
+        <div class="modal-title-row">
+          <div>
+            <h2>Novaterra City Hall · Permits Office</h2>
+            <p>Apply for an official Island Cottage Building Permit</p>
+          </div>
+          <button type="button" id="btn-close-cityhall" class="close-mini">Close</button>
+        </div>
+        <div class="cityhall-body">
+          <div class="mission-item">
+            <div>
+              <b>Citizen Passport Verification</b>
+              <span id="ch-pass-status">Republic Passport Verified (NVR-88421)</span>
+            </div>
+            <span class="seg-btn active">Verified</span>
+          </div>
+          <div class="mission-item">
+            <div>
+              <b>Cottage Construction Permit</b>
+              <span id="ch-permit-desc">Fee: $60. Stored inside your Pocket Bag. Required alongside Hammer + 2 Wood, 1 Iron, 1 Rubber, 1 Plastic to build on Island Plots.</span>
+            </div>
+            <button type="button" id="btn-buy-permit" class="app-btn small-btn">Apply Permit ($60)</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Missions & 15-City Country GPS Hub (Shortcut: M) -->
     <div id="missions-modal" class="app-modal hidden" role="dialog" aria-label="Missions">
       <div class="modal-card">
         <div class="modal-title-row">
           <div>
-            <h2>City Missions & Events</h2>
-            <p id="active-quest-line">Current Story: Meet a citizen or robot</p>
+            <h2>Missions & 15-City GPS</h2>
+            <p id="active-quest-line">Story: Meet a citizen or service robot</p>
           </div>
           <button type="button" id="btn-close-missions" class="close-mini">Close (M)</button>
         </div>
         <div class="mission-grid">
           <div class="mission-item">
             <div>
-              <b>Metro Cab Dispatch</b>
-              <span>Drive Metro Cab #07, pick up passengers and drop them off across districts (+$50–120).</span>
+              <b>Apex Go-Karting Arena</b>
+              <span>3-Lap Kart Circuit against 3 rivals (+$180 1st Place).</span>
             </div>
-            <button type="button" class="app-btn small-btn" data-mission-go="taxi">Track Cab</button>
+            <button type="button" class="app-btn small-btn" data-mission-go="kart">Go to Karts</button>
+          </div>
+          <div class="mission-item">
+            <div>
+              <b>Harbor Marina · Ships & Islands</b>
+              <span>Board a Yacht, fish off piers, pitch tents & build cottages on islands!</span>
+            </div>
+            <button type="button" class="app-btn small-btn" data-mission-go="marina">Go to Marina</button>
+          </div>
+          <div class="mission-item">
+            <div>
+              <b>Grand Skyscraper & 40F Elevator</b>
+              <span>Step inside (1st-person) & ride the glass elevator up 40 floors!</span>
+            </div>
+            <button type="button" class="app-btn small-btn" data-mission-go="skyscraper">Go to Tower</button>
+          </div>
+          <div class="mission-item">
+            <div>
+              <b>Novaterra City Hall & Virtual Airlines</b>
+              <span>Apply for Building Permits at City Hall & buy Economy/VIP flight tickets.</span>
+            </div>
+            <button type="button" class="app-btn small-btn" data-mission-go="cityhall">Go to City Hall</button>
+          </div>
+          <div class="mission-item">
+            <div>
+              <b>Skyport International Airport</b>
+              <span>Fly Supersonic SkyJets, Cessna Prop planes & Virtual Airlines!</span>
+            </div>
+            <button type="button" class="app-btn small-btn" data-mission-go="airport">Fly Here</button>
           </div>
           <div class="mission-item">
             <div>
               <b>Nurburg Apex Ring GP</b>
-              <span>2-Lap race against 3 rival hypercars on the West circuit (+$220 1st Place).</span>
+              <span>2-Lap Formula 1 / Supercar race against 3 AI rivals (+$220 1st Place).</span>
             </div>
             <button type="button" class="app-btn small-btn" data-mission-go="race">Go to Grid</button>
           </div>
           <div class="mission-item">
             <div>
               <b>Apex Arena 5v5 Football</b>
-              <span>Join the 5v5 match in South-East Sports Park. First team to 3 goals wins (+$150).</span>
+              <span>Join the 5v5 match in Apex Sports City. First team to 3 goals wins (+$150).</span>
             </div>
             <button type="button" class="app-btn small-btn" data-mission-go="stadium">Go to Pitch</button>
           </div>
           <div class="mission-item">
             <div>
-              <b>Timberpeak Summit Climb</b>
-              <span>Drive up the Northern Alpine Switchback Road to the snowy summit overlook.</span>
+              <b>Metro Cab Dispatch</b>
+              <span>Drive Metro Cab #07, pick up & drop off passengers (+$50–250).</span>
             </div>
-            <button type="button" class="app-btn small-btn" data-mission-go="mountain">Set Waypoint</button>
+            <button type="button" class="app-btn small-btn" data-mission-go="taxi">Track Cab</button>
           </div>
-          <div class="mission-item">
-            <div>
-              <b>Starlight Cinema Night</b>
-              <span>Visit Starlight Cinema in South Novaterra to buy tickets & watch a feature film.</span>
-            </div>
-            <button type="button" class="app-btn small-btn" data-mission-go="cinema">Set Waypoint</button>
-          </div>
-          <div class="mission-item">
-            <div>
-              <b>VoltFuel & MechBot Service</b>
-              <span>Refuel your vehicle at VoltFuel or repair crash damage with MechBot mechanics.</span>
-            </div>
-            <button type="button" class="app-btn small-btn" data-mission-go="service">Set Waypoint</button>
-          </div>
+        </div>
+
+        <div class="settings-section">
+          <h3>Country Cities GPS Directory (15 Cities)</h3>
+          <div id="city-directory" class="city-grid"></div>
         </div>
       </div>
     </div>
@@ -231,9 +388,9 @@
           <div class="settings-row">
             <span>Render Distance (Zone Culling)</span>
             <div class="seg-group">
-              <button type="button" class="seg-btn" data-render="115">Compact</button>
-              <button type="button" class="seg-btn" data-render="165">Wide</button>
-              <button type="button" class="seg-btn" data-render="240">Ultra</button>
+              <button type="button" class="seg-btn" data-render="155">Compact</button>
+              <button type="button" class="seg-btn" data-render="240">Wide</button>
+              <button type="button" class="seg-btn" data-render="380">Ultra</button>
             </div>
           </div>
           <div class="settings-row">
@@ -250,20 +407,20 @@
         <div class="settings-section">
           <h3>Controls Guide</h3>
           <div class="guide-grid">
-            <div><b>WASD / Arrows / Joystick</b><span>Walk, Steer & Drive</span></div>
-            <div><b>E / F</b><span>Interact, Enter/Exit Car, Refuel, Repair</span></div>
-            <div><b>Space</b><span>Handbrake Drift (Car) · Shoot Ball (Football)</span></div>
-            <div><b>Left Shift</b><span>Sprint (On Foot) · Nitro Boost (Car)</span></div>
-            <div><b>M</b><span>Open / Close Missions List</span></div>
-            <div><b>C / T / H</b><span>Camera Angle · Time +4h · Horn / Hide HUD</span></div>
-            <div><b>Mouse / Touch Drag</b><span>Orbit Camera View</span></div>
-            <div><b>Esc</b><span>Open / Close Settings</span></div>
+            <div><b>WASD / Arrows / Joystick</b><span>Walk, Run, Cycle, Sail Ship, Steer Car, or Bank Jet</span></div>
+            <div><b>E / F</b><span>Enter Buildings (Auto 1st-Person), Ride Bike/Ship/Elevator, Fish, Gather, Permits</span></div>
+            <div><b>P / I</b><span>Open Pocket Phone (ChatsApp & Passport) · Open Inventory Backpack</span></div>
+            <div><b>R or Left Shift</b><span>Toggle Sprint Mode · Nitro (Car) · Boost (Plane)</span></div>
+            <div><b>Space</b><span>Drift (Car/Kart) · Shoot Ball (Football) · Climb (Plane)</span></div>
+            <div><b>Q / Z (Airplane)</b><span>Ascend / Descend Altitude (E in Air: Parachute)</span></div>
+            <div><b>M / G</b><span>Missions & 15-City GPS · Switch Map Zoom (Local/Country)</span></div>
+            <div><b>H / C / T</b><span>Horn / Bike Bell / Hide HUD · Camera View · Time +4h</span></div>
           </div>
         </div>
       </div>
     </div>
 
-    <!-- Bottom Controls Dock (Clean — No hint bar clutter!) -->
+    <!-- Bottom Controls Dock -->
     <div class="controls" id="controls-dock">
       <div id="joy">
         <div class="joy-ring"></div>
@@ -271,10 +428,23 @@
       </div>
 
       <div class="action-cluster">
+        <button type="button" id="equipped-chip" class="sub-btn" title="Open Pocket Bag (I)">Tool: None</button>
+        <button type="button" id="btn-sprint" class="sub-btn">Sprint: Off (R)</button>
         <div id="car-btns" class="car-btns hidden">
           <button type="button" id="btn-horn" class="sub-btn">Horn (H)</button>
           <button type="button" id="btn-drift" class="sub-btn">Drift (Space)</button>
           <button type="button" id="btn-nitro" class="sub-btn nitro-btn">Nitro (Shift)</button>
+        </div>
+        <div id="bike-btns" class="car-btns hidden">
+          <button type="button" id="btn-bell" class="sub-btn">Ring Bell (H)</button>
+        </div>
+        <div id="ship-btns" class="car-btns hidden">
+          <button type="button" id="btn-ship-fish" class="sub-btn nitro-btn">Cast Fishing Rod</button>
+        </div>
+        <div id="plane-btns" class="car-btns hidden">
+          <button type="button" id="btn-climb" class="sub-btn nitro-btn">Ascend (Q / Space)</button>
+          <button type="button" id="btn-descend" class="sub-btn">Descend (Z)</button>
+          <button type="button" id="btn-jet-boost" class="sub-btn nitro-btn">Boost (Shift)</button>
         </div>
         <button type="button" id="btn-kick" class="sub-btn nitro-btn hidden">Shoot Ball (Space)</button>
         <button type="button" id="action" class="main-btn">Interact (E)</button>
@@ -285,6 +455,6 @@
   <button type="button" id="hud-restore" class="hud-restore hidden">Show HUD (H)</button>
 
   <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/0.147.0/three.min.js"></script>
-  <script type="module" src="./game.js"></script>
+  <script type="module" src="./game.js?v=16"></script>
 </body>
 </html>

@@ -56,7 +56,7 @@ export function createTextures(T, renderer) {
         }
       }
     }
-    return finishTex(c, 72, 72, true);
+    return finishTex(c, 340, 340, true);
   })();
 
   // 2. Asphalt Road
@@ -288,7 +288,20 @@ export function createTextures(T, renderer) {
     return finishTex(c, 4, 1, true);
   })();
 
-  // 14. Procedural Studio/Sky Environment Map via PMREMGenerator
+  // 14. Airport Runway Tarmac
+  const runway = (() => {
+    const [c, ctx] = makeCanvas(128);
+    ctx.fillStyle = '#252a30';
+    ctx.fillRect(0, 0, 128, 128);
+    ctx.fillStyle = '#f8fafc';
+    ctx.fillRect(4, 0, 3, 128);
+    ctx.fillRect(121, 0, 3, 128);
+    ctx.fillRect(61, 10, 6, 46);
+    ctx.fillRect(61, 72, 6, 46);
+    return finishTex(c, 1, 14, false);
+  })();
+
+  // 15. Procedural Studio/Sky Environment Map via PMREMGenerator
   let envMap = null;
   if (T.PMREMGenerator) {
     const pmrem = new T.PMREMGenerator(renderer);
@@ -344,6 +357,7 @@ export function createTextures(T, renderer) {
     raceTrack,
     pitchTurf,
     checkered,
+    runway,
     envMap,
   };
 }
