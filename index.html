@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="az">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <meta name="theme-color" content="#172b3a">
+  <meta name="description" content="Virtual Life 3D - kiçik həyat simulyatoru">
+  <title>Virtual Life 3D — Alpha 0.1</title>
+  <link rel="manifest" href="manifest.json">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="loading">Virtual Life 3D yüklənir…</div>
+  <div id="game">
+    <header class="topbar">
+      <div><strong>VIRTUAL LIFE 3D</strong><small>ALPHA 0.1 · SINAQ VERSİYASI</small></div>
+      <div class="money">₼ <span id="money">250</span></div>
+    </header>
+    <section class="needs" aria-label="Personaj göstəriciləri">
+      <div>Enerji <span class="meter"><i id="energy"></i></span></div>
+      <div>Əhval <span class="meter"><i id="mood"></i></span></div>
+      <div>Aclıq <span class="meter"><i id="hunger"></i></span></div>
+    </section>
+    <div id="hint">WASD / ox düymələri ilə hərəkət et · E: evə daxil ol</div>
+    <div id="message" role="status">Xoş gəlmisən! Kiçik şəhərini kəşf et.</div>
+    <div id="touch-ui">
+      <div id="joystick"><div id="stick"></div></div>
+      <button id="action">İSTİRAHƏT</button>
+    </div>
+    <div id="footer">Kamera: sürüşdür · Hərəkət: joystick</div>
+  </div>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/128/three.min.js"></script>
+  <script src="game.js"></script>
+</body>
+</html>

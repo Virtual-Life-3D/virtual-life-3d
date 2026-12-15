@@ -1,0 +1,10 @@
+{
+  "name": "Virtual Life 3D",
+  "short_name": "Virtual Life",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#9bc8d4",
+  "theme_color": "#172b3a",
+  "orientation": "landscape",
+  "icons": []
+}
