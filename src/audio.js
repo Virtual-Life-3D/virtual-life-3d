@@ -1,4 +1,4 @@
-// Procedural Web Audio API synthesizer for driving, footsteps, horns, and ambient feedback
+// Procedural Web Audio API synthesizer for driving, footsteps, horns, refuel, repair, stadium, and race feedback
 export class SoundEngine {
   constructor() {
     this.ctx = null;
@@ -28,9 +28,7 @@ export class SoundEngine {
       this.started = true;
       this._setupEngineLoop();
       this._setupScreechLoop();
-    } catch (_) {
-      // Ignore if audio context is unavailable
-    }
+    } catch (_) {}
   }
 
   setMuted(m) {
@@ -103,13 +101,13 @@ export class SoundEngine {
       this.screechGain.gain.setTargetAtTime(0, t, 0.06);
       return;
     }
-    const baseFreq = 46 + speedRatio * 110 + (turbo ? 32 : 0);
+    const baseFreq = 46 + speedRatio * 118 + (turbo ? 34 : 0);
     this.engineOsc1.frequency.setTargetAtTime(baseFreq, t, 0.06);
     this.engineOsc2.frequency.setTargetAtTime(baseFreq * 1.98, t, 0.06);
-    this.engineFilter.frequency.setTargetAtTime(220 + speedRatio * 560 + (turbo ? 320 : 0), t, 0.06);
-    this.engineGain.gain.setTargetAtTime(0.042 + speedRatio * 0.045, t, 0.08);
+    this.engineFilter.frequency.setTargetAtTime(220 + speedRatio * 580 + (turbo ? 340 : 0), t, 0.06);
+    this.engineGain.gain.setTargetAtTime(0.04 + speedRatio * 0.045, t, 0.08);
 
-    const screechLevel = drifting && speedRatio > 0.18 ? Math.min(0.055, speedRatio * 0.065) : 0;
+    const screechLevel = drifting && speedRatio > 0.18 ? Math.min(0.052, speedRatio * 0.062) : 0;
     this.screechGain.gain.setTargetAtTime(screechLevel, t, 0.04);
   }
 
@@ -121,7 +119,7 @@ export class SoundEngine {
     this.stepTimer -= dt;
     if (this.stepTimer <= 0) {
       this.stepTimer = 0.34;
-      this._tone(125 + Math.random() * 25, 0.045, 'triangle', 0.025, 75);
+      this._tone(125 + Math.random() * 25, 0.045, 'triangle', 0.024, 75);
     }
   }
 
@@ -153,6 +151,42 @@ export class SoundEngine {
   playTurboBurst() {
     if (this.muted || !this.started || !this.ctx) return;
     this._tone(180, 0.28, 'sawtooth', 0.05, 420);
+  }
+
+  playRepair() {
+    if (this.muted || !this.started || !this.ctx) return;
+    [320, 480, 340, 620].forEach((f, i) => {
+      setTimeout(() => this._tone(f, 0.09, 'square', 0.035, f * 1.15), i * 80);
+    });
+  }
+
+  playRefuel() {
+    if (this.muted || !this.started || !this.ctx) return;
+    [440, 554, 659, 880].forEach((f, i) => {
+      setTimeout(() => this._tone(f, 0.11, 'sine', 0.045, f * 1.05), i * 75);
+    });
+  }
+
+  playCrash() {
+    if (this.muted || !this.started || !this.ctx) return;
+    this._tone(110, 0.16, 'sawtooth', 0.075, 42);
+  }
+
+  playKick() {
+    if (this.muted || !this.started || !this.ctx) return;
+    this._tone(160, 0.08, 'triangle', 0.07, 65);
+  }
+
+  playGoal() {
+    if (this.muted || !this.started || !this.ctx) return;
+    [523, 659, 784, 1046, 1318].forEach((f, i) => {
+      setTimeout(() => this._tone(f, 0.18, 'triangle', 0.065, f * 1.02), i * 70);
+    });
+  }
+
+  playRaceBeep(high = false) {
+    if (this.muted || !this.started || !this.ctx) return;
+    this._tone(high ? 988 : 523, high ? 0.28 : 0.14, 'square', 0.05, high ? 988 : 523);
   }
 
   _tone(freq, dur, type, vol, endFreq) {

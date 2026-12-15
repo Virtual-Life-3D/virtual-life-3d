@@ -1,4 +1,4 @@
-const CACHE = 'virtual-life-v10';
+const CACHE = 'novaterra-v12';
 const CORE = [
   './',
   './index.html',

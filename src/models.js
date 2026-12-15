@@ -1,8 +1,8 @@
-// Procedural multi-part 3D model builders (characters, vehicles, aircraft, buildings, interiors, props)
+// Procedural multi-part 3D model builders: male/female avatars, robots, 6 cool cars, aircraft, buildings, gas/repair stations, cinema, stadium
 export function createModelBuilders(T, tex) {
   const matCache = new Map();
   function stdMat(color, roughness = 0.72, metalness = 0.06, map = null, extra = {}) {
-    const key = `${color}|${roughness}|${metalness}|${map ? map.uuid : ''}|${extra.emissive || 0}`;
+    const key = `${color}|${roughness}|${metalness}|${map ? map.uuid : ''}|${extra.emissive || 0}|${extra.emissiveIntensity || 0}`;
     if (!extra.unique && matCache.has(key)) return matCache.get(key);
     const m = new T.MeshStandardMaterial({
       color,
@@ -33,7 +33,6 @@ export function createModelBuilders(T, tex) {
     return m;
   }
 
-  // Soft contact shadow blob texture
   const shadowTex = (() => {
     const c = document.createElement('canvas');
     c.width = 64;
@@ -55,7 +54,7 @@ export function createModelBuilders(T, tex) {
         map: shadowTex,
         transparent: true,
         depthWrite: false,
-        opacity: 0.75,
+        opacity: 0.72,
       })
     );
     m.rotation.x = -Math.PI / 2;
@@ -64,8 +63,9 @@ export function createModelBuilders(T, tex) {
     return m;
   }
 
-  // 1. Articulated Minecraft-inspired Character (10+ parts, supports live outfit switching)
+  // 1. Male / Female Articulated Character with live gender & outfit switching
   function createCharacter({
+    gender = 'male', // 'male' | 'female'
     shirt = 0x3b82f6,
     pants = 0x2a3b4e,
     skin = 0xe5b28a,
@@ -74,82 +74,131 @@ export function createModelBuilders(T, tex) {
     backpack = false,
   } = {}) {
     const g = new T.Group();
-    const mShirt = stdMat(shirt, 0.78, 0.04, null, { unique: true });
+    const mShirt = stdMat(shirt, 0.76, 0.04, null, { unique: true });
     const mCollar = stdMat(0xf1f5f9, 0.7, 0.05);
     const mPants = stdMat(pants, 0.85, 0.03, null, { unique: true });
     const mSkin = stdMat(skin, 0.72, 0.02);
-    const mHair = stdMat(hair, 0.88, 0.02);
+    const mHair = stdMat(hair, 0.88, 0.02, null, { unique: true });
     const mShoe = stdMat(0x232931, 0.6, 0.15);
     const mEye = stdMat(0x16202a, 0.3, 0.1);
     const mEyeWhite = stdMat(0xffffff, 0.4, 0.05);
+    const mLip = stdMat(0xc96a73, 0.6, 0.05);
 
     addContactShadow(g, 0.95, 0.95, 0.02);
 
-    // Torso & collar
-    addBox(g, 0.56, 0.68, 0.3, mShirt, 0, 1.12, 0);
-    addBox(g, 0.3, 0.1, 0.32, mCollar, 0, 1.43, 0);
-    addBox(g, 0.58, 0.08, 0.32, stdMat(0x1e293b, 0.5, 0.3), 0, 0.79, 0);
+    // Torso
+    const torso = addBox(g, 0.54, 0.68, 0.29, mShirt, 0, 1.12, 0);
+    addBox(g, 0.28, 0.1, 0.31, mCollar, 0, 1.43, 0);
+    addBox(g, 0.56, 0.08, 0.31, stdMat(0x1e293b, 0.5, 0.3), 0, 0.79, 0);
 
     if (backpack) {
-      addBox(g, 0.42, 0.5, 0.18, stdMat(0xd97706, 0.7, 0.05), 0, 1.15, -0.22);
+      addBox(g, 0.4, 0.48, 0.17, stdMat(0xd97706, 0.7, 0.05), 0, 1.15, -0.21);
     }
 
-    // Neck & Head group
-    addBox(g, 0.18, 0.12, 0.18, mSkin, 0, 1.5, 0);
+    // Neck & Head
+    addBox(g, 0.17, 0.12, 0.17, mSkin, 0, 1.5, 0);
     const head = new T.Group();
     head.position.set(0, 1.78, 0);
     g.add(head);
 
-    addBox(head, 0.48, 0.48, 0.46, mSkin, 0, 0, 0);
-    addBox(head, 0.51, 0.16, 0.49, mHair, 0, 0.2, -0.01);
-    addBox(head, 0.5, 0.28, 0.14, mHair, 0, 0.06, -0.19);
+    addBox(head, 0.46, 0.47, 0.45, mSkin, 0, 0, 0);
     // Eyes
-    addBox(head, 0.1, 0.08, 0.04, mEyeWhite, -0.11, 0.02, 0.225, false);
-    addBox(head, 0.1, 0.08, 0.04, mEyeWhite, 0.11, 0.02, 0.225, false);
-    addBox(head, 0.055, 0.065, 0.05, mEye, -0.1, 0.02, 0.232, false);
-    addBox(head, 0.055, 0.065, 0.05, mEye, 0.1, 0.02, 0.232, false);
+    addBox(head, 0.1, 0.08, 0.04, mEyeWhite, -0.11, 0.02, 0.22, false);
+    addBox(head, 0.1, 0.08, 0.04, mEyeWhite, 0.11, 0.02, 0.22, false);
+    addBox(head, 0.055, 0.065, 0.05, mEye, -0.1, 0.02, 0.228, false);
+    addBox(head, 0.055, 0.065, 0.05, mEye, 0.1, 0.02, 0.228, false);
+
+    // Male hair group
+    const maleHairGroup = new T.Group();
+    addBox(maleHairGroup, 0.49, 0.16, 0.48, mHair, 0, 0.2, -0.01);
+    addBox(maleHairGroup, 0.48, 0.26, 0.14, mHair, 0, 0.06, -0.19);
+    head.add(maleHairGroup);
+
+    // Female hair + lash/lip accents
+    const femaleHairGroup = new T.Group();
+    addBox(femaleHairGroup, 0.5, 0.16, 0.49, mHair, 0, 0.2, -0.01);
+    addBox(femaleHairGroup, 0.52, 0.44, 0.16, mHair, 0, -0.02, -0.2); // long back hair
+    addBox(femaleHairGroup, 0.12, 0.36, 0.18, mHair, -0.24, -0.02, -0.05); // side lock L
+    addBox(femaleHairGroup, 0.12, 0.36, 0.18, mHair, 0.24, -0.02, -0.05); // side lock R
+    addBox(femaleHairGroup, 0.18, 0.28, 0.16, mHair, 0, 0.06, -0.32); // ponytail
+    addBox(femaleHairGroup, 0.12, 0.04, 0.04, mLip, 0, -0.12, 0.225, false); // lip accent
+    addBox(femaleHairGroup, 0.12, 0.03, 0.04, mEye, -0.11, 0.065, 0.225, false);
+    addBox(femaleHairGroup, 0.12, 0.03, 0.04, mEye, 0.11, 0.065, 0.225, false);
+    head.add(femaleHairGroup);
 
     const mCap = stdMat(cap || 0xef4444, 0.65, 0.08, null, { unique: true });
     const capGroup = new T.Group();
-    addBox(capGroup, 0.53, 0.12, 0.52, mCap, 0, 0.26, 0);
-    addBox(capGroup, 0.48, 0.05, 0.24, mCap, 0, 0.2, 0.29);
+    addBox(capGroup, 0.52, 0.12, 0.5, mCap, 0, 0.26, 0);
+    addBox(capGroup, 0.46, 0.05, 0.24, mCap, 0, 0.2, 0.28);
     capGroup.visible = !!cap;
     head.add(capGroup);
 
-    // Pivot arms at shoulder
+    // Arms
     const al = new T.Group();
-    al.position.set(-0.38, 1.4, 0);
+    al.position.set(-0.36, 1.4, 0);
     g.add(al);
-    addBox(al, 0.19, 0.26, 0.22, mShirt, 0, -0.13, 0);
-    addBox(al, 0.17, 0.36, 0.19, mSkin, 0, -0.43, 0);
+    addBox(al, 0.18, 0.26, 0.21, mShirt, 0, -0.13, 0);
+    addBox(al, 0.16, 0.36, 0.18, mSkin, 0, -0.43, 0);
 
     const ar = new T.Group();
-    ar.position.set(0.38, 1.4, 0);
+    ar.position.set(0.36, 1.4, 0);
     g.add(ar);
-    addBox(ar, 0.19, 0.26, 0.22, mShirt, 0, -0.13, 0);
-    addBox(ar, 0.17, 0.36, 0.19, mSkin, 0, -0.43, 0);
+    addBox(ar, 0.18, 0.26, 0.21, mShirt, 0, -0.13, 0);
+    addBox(ar, 0.16, 0.36, 0.18, mSkin, 0, -0.43, 0);
 
-    // Pivot legs at hip
+    // Legs
     const ll = new T.Group();
-    ll.position.set(-0.15, 0.76, 0);
+    ll.position.set(-0.145, 0.76, 0);
     g.add(ll);
-    addBox(ll, 0.23, 0.62, 0.25, mPants, 0, -0.32, 0);
-    addBox(ll, 0.24, 0.14, 0.33, mShoe, 0, -0.68, 0.04);
+    addBox(ll, 0.22, 0.62, 0.24, mPants, 0, -0.32, 0);
+    addBox(ll, 0.23, 0.14, 0.32, mShoe, 0, -0.68, 0.04);
 
     const lr = new T.Group();
-    lr.position.set(0.15, 0.76, 0);
+    lr.position.set(0.145, 0.76, 0);
     g.add(lr);
-    addBox(lr, 0.23, 0.62, 0.25, mPants, 0, -0.32, 0);
-    addBox(lr, 0.24, 0.14, 0.33, mShoe, 0, -0.68, 0.04);
+    addBox(lr, 0.22, 0.62, 0.24, mPants, 0, -0.32, 0);
+    addBox(lr, 0.23, 0.14, 0.32, mShoe, 0, -0.68, 0.04);
 
-    return { group: g, head, al, ar, ll, lr, mShirt, mPants, mCap, capGroup };
+    const charObj = {
+      group: g,
+      torso,
+      head,
+      al,
+      ar,
+      ll,
+      lr,
+      mShirt,
+      mPants,
+      mHair,
+      mCap,
+      capGroup,
+      maleHairGroup,
+      femaleHairGroup,
+      gender,
+    };
+    setCharacterGender(charObj, gender);
+    return charObj;
+  }
+
+  function setCharacterGender(char, gender) {
+    if (!char) return;
+    char.gender = gender === 'female' ? 'female' : 'male';
+    const isFem = char.gender === 'female';
+    char.maleHairGroup.visible = !isFem;
+    char.femaleHairGroup.visible = isFem;
+    char.torso.scale.set(isFem ? 0.88 : 1.0, 1.0, isFem ? 0.92 : 1.0);
+    char.al.position.x = isFem ? -0.33 : -0.36;
+    char.ar.position.x = isFem ? 0.33 : 0.36;
+    if (isFem) {
+      char.capGroup.visible = false;
+    }
   }
 
   function applyOutfit(char, outfit) {
     if (!char || !outfit) return;
     char.mShirt.color.setHex(outfit.shirt);
     char.mPants.color.setHex(outfit.pants);
-    if (outfit.cap) {
+    if (outfit.cap && char.gender !== 'female') {
       char.capGroup.visible = true;
       char.mCap.color.setHex(outfit.cap);
     } else {
@@ -157,154 +206,258 @@ export function createModelBuilders(T, tex) {
     }
   }
 
-  // 2. Detailed Multi-Part Car (12+ parts, steering front wheels, lights, exhausts)
-  function createCar({
-    color = 0xef4444,
-    variant = 'sport', // 'sport' | 'sedan' | 'taxi' | 'suv'
-    name = 'İdman Avtomobili',
-    maxSpeed = 30,
+  // 1B. Articulated Service Robot (Civic Patrol Bot, Fuel Attendant Bot, Mechanic Repair Bot)
+  function createRobot({
+    color = 0x64748b,
+    accent = 0x38bdf8,
+    role = 'civic', // 'civic' | 'fuel' | 'mech'
   } = {}) {
     const g = new T.Group();
+    const mHull = stdMat(color, 0.32, 0.68);
+    const mDark = stdMat(0x1e293b, 0.5, 0.55);
+    const mGlow = new T.MeshStandardMaterial({
+      color: accent,
+      emissive: accent,
+      emissiveIntensity: 0.95,
+      roughness: 0.2,
+    });
+    const mChrome = stdMat(0xe2e8f0, 0.2, 0.9);
+
+    addContactShadow(g, 1.0, 1.0, 0.02);
+
+    // Torso chassis & Chest reactor core
+    addBox(g, 0.62, 0.72, 0.38, mHull, 0, 1.12, 0);
+    addBox(g, 0.5, 0.52, 0.41, mDark, 0, 1.12, 0);
+    addCyl(g, 0.13, 0.13, 0.43, 12, mGlow, 0, 1.16, 0).rotation.x = Math.PI / 2;
+
+    // Neck & Visor Head + Antenna
+    addCyl(g, 0.11, 0.12, 0.16, 8, mChrome, 0, 1.54, 0);
+    const head = new T.Group();
+    head.position.set(0, 1.8, 0);
+    g.add(head);
+    addBox(head, 0.52, 0.4, 0.42, mHull, 0, 0, 0);
+    addBox(head, 0.44, 0.16, 0.06, mDark, 0, 0.02, 0.21, false);
+    addBox(head, 0.12, 0.07, 0.08, mGlow, -0.11, 0.02, 0.22, false);
+    addBox(head, 0.12, 0.07, 0.08, mGlow, 0.11, 0.02, 0.22, false);
+    addCyl(head, 0.025, 0.03, 0.28, 6, mChrome, 0, 0.32, 0);
+    const tip = new T.Mesh(new T.SphereGeometry(0.06, 8, 8), mGlow);
+    tip.position.set(0, 0.48, 0);
+    head.add(tip);
+
+    // Articulated Servo Arms
+    const al = new T.Group();
+    al.position.set(-0.42, 1.38, 0);
+    g.add(al);
+    addCyl(al, 0.09, 0.09, 0.55, 8, mChrome, 0, -0.26, 0);
+    addBox(al, 0.14, 0.18, 0.16, mDark, 0, -0.56, 0);
+
+    const ar = new T.Group();
+    ar.position.set(0.42, 1.38, 0);
+    g.add(ar);
+    addCyl(ar, 0.09, 0.09, 0.55, 8, mChrome, 0, -0.26, 0);
+    addBox(ar, 0.14, 0.18, 0.16, mDark, 0, -0.56, 0);
+
+    if (role === 'mech') {
+      // Heavy Laser Wrench in right hand
+      addBox(ar, 0.08, 0.08, 0.45, mChrome, 0, -0.6, 0.22);
+      addBox(ar, 0.2, 0.08, 0.12, mGlow, 0, -0.6, 0.44, false);
+    } else if (role === 'fuel') {
+      // Fuel Nozzle gun in right hand
+      addBox(ar, 0.1, 0.18, 0.34, stdMat(0x22c55e, 0.4, 0.4), 0, -0.58, 0.18);
+      addCyl(ar, 0.03, 0.03, 0.26, 6, mChrome, 0, -0.54, 0.4).rotation.x = Math.PI / 2;
+    }
+
+    // Mechanical Legs
+    const ll = new T.Group();
+    ll.position.set(-0.16, 0.76, 0);
+    g.add(ll);
+    addBox(ll, 0.2, 0.56, 0.24, mHull, 0, -0.28, 0);
+    addBox(ll, 0.24, 0.18, 0.36, mDark, 0, -0.65, 0.05);
+
+    const lr = new T.Group();
+    lr.position.set(0.16, 0.76, 0);
+    g.add(lr);
+    addBox(lr, 0.2, 0.56, 0.24, mHull, 0, -0.28, 0);
+    addBox(lr, 0.24, 0.18, 0.36, mDark, 0, -0.65, 0.05);
+
+    return { group: g, head, al, ar, ll, lr, isRobot: true };
+  }
+
+  // 2. Cool & Distinct Multi-Part Vehicles (hyper, f1, cyber, raptor, taxi, sedan)
+  function createCar({
+    color = 0xef4444,
+    variant = 'hyper', // 'hyper' | 'f1' | 'cyber' | 'raptor' | 'taxi' | 'sedan'
+    name = 'Vortex GT',
+    maxSpeed = 36,
+  } = {}) {
+    const g = new T.Group();
+    const isCyber = variant === 'cyber';
+    const isRaptor = variant === 'raptor' || variant === 'suv';
+    const isHyper = variant === 'hyper' || variant === 'sport';
+    const isF1 = variant === 'f1';
+
     const paint = new T.MeshStandardMaterial({
       color,
-      roughness: 0.24,
-      metalness: 0.52,
+      roughness: isCyber ? 0.38 : 0.18,
+      metalness: isCyber ? 0.65 : 0.58,
     });
-    const darkTrim = stdMat(0x1f262e, 0.72, 0.25);
-    const chrome = stdMat(0xdbe3ea, 0.18, 0.92);
+    const carbon = stdMat(0x161b22, 0.55, 0.35);
+    const chrome = stdMat(0xe2e8f0, 0.16, 0.94);
     const glass = new T.MeshStandardMaterial({
-      color: 0x162432,
-      roughness: 0.08,
-      metalness: 0.75,
+      color: 0x0f1c2b,
+      roughness: 0.06,
+      metalness: 0.82,
       transparent: true,
       opacity: 0.86,
     });
-    const tireMat = stdMat(0x181b1f, 0.9, 0.05);
-    const rimMat = stdMat(0xcbd5e1, 0.22, 0.88);
+    const tireMat = stdMat(0x15181c, 0.92, 0.05);
+    const rimMat = stdMat(isHyper || isF1 ? 0xfacc15 : 0xcbd5e1, 0.2, 0.9);
 
     const headlightMat = new T.MeshStandardMaterial({
-      color: 0xfff8dc,
-      emissive: 0xffefc0,
-      emissiveIntensity: 0.45,
-      roughness: 0.15,
+      color: isCyber ? 0x67e8f9 : 0xfff8dc,
+      emissive: isCyber ? 0x06b6d4 : 0xffefc0,
+      emissiveIntensity: 0.55,
+      roughness: 0.12,
     });
     const taillightMat = new T.MeshStandardMaterial({
       color: 0x991b1b,
       emissive: 0xef4444,
-      emissiveIntensity: 0.5,
+      emissiveIntensity: 0.55,
       roughness: 0.2,
     });
 
-    const isSuv = variant === 'suv';
-    const isSport = variant === 'sport';
-    const bodyW = isSuv ? 2.18 : 2.02;
-    const bodyH = isSuv ? 0.74 : 0.6;
-    const bodyL = isSport ? 4.35 : 4.2;
+    const bodyW = isRaptor ? 2.26 : isF1 ? 2.15 : 2.06;
+    const bodyH = isRaptor ? 0.82 : isHyper || isF1 ? 0.5 : 0.62;
+    const bodyL = isHyper || isF1 ? 4.5 : isRaptor ? 4.45 : 4.25;
 
-    addContactShadow(g, bodyW + 0.9, bodyL + 0.9, 0.025);
+    addContactShadow(g, bodyW + 1.0, bodyL + 1.0, 0.025);
 
-    // Main chassis & lower trim
-    addBox(g, bodyW, bodyH, bodyL, paint, 0, 0.56, 0);
-    addBox(g, bodyW + 0.06, 0.18, bodyL + 0.08, darkTrim, 0, 0.34, 0);
+    // Lower Aero Splitter & Chassis
+    addBox(g, bodyW, bodyH, bodyL, paint, 0, isRaptor ? 0.72 : 0.52, 0);
+    addBox(g, bodyW + 0.12, 0.14, bodyL + 0.16, carbon, 0, isRaptor ? 0.4 : 0.26, 0);
+
+    if (isHyper || isF1) {
+      // Racing twin stripes down center hood/roof
+      const stripeCol = isF1 ? 0xfacc15 : 0xf8fafc;
+      const mStripe = stdMat(stripeCol, 0.3, 0.4);
+      addBox(g, 0.22, 0.03, bodyL - 0.15, mStripe, -0.22, 0.78, 0, false);
+      addBox(g, 0.22, 0.03, bodyL - 0.15, mStripe, 0.22, 0.78, 0, false);
+      // Side aero skirts
+      addBox(g, bodyW + 0.18, 0.12, 2.2, carbon, 0, 0.34, 0);
+    }
 
     // Cabin / Greenhouse
-    const cabinL = isSuv ? 2.55 : isSport ? 1.88 : 2.12;
-    const cabinH = isSuv ? 0.68 : 0.56;
-    const cabinZ = isSuv ? -0.18 : -0.15;
-    addBox(g, bodyW - 0.24, cabinH, cabinL, paint, 0, 0.56 + bodyH / 2 + cabinH / 2 - 0.04, cabinZ);
+    const cabinL = isRaptor ? 2.25 : isHyper || isF1 ? 1.82 : 2.15;
+    const cabinH = isRaptor ? 0.7 : isHyper || isF1 ? 0.48 : 0.56;
+    const cabinZ = isRaptor ? 0.25 : -0.15;
+    const cabinBaseY = (isRaptor ? 0.72 : 0.52) + bodyH / 2 + cabinH / 2 - 0.05;
 
-    // Windshields & Side windows
-    const winY = 0.56 + bodyH / 2 + cabinH / 2 - 0.04;
-    addBox(g, bodyW - 0.32, cabinH - 0.12, cabinL + 0.04, glass, 0, winY, cabinZ, false);
-    addBox(g, bodyW - 0.19, cabinH - 0.14, cabinL - 0.26, glass, 0, winY, cabinZ, false);
+    if (isCyber) {
+      // Angular wedge roof + cyan light accent
+      addBox(g, bodyW - 0.26, cabinH + 0.08, cabinL + 0.35, paint, 0, cabinBaseY, cabinZ);
+      const neonMat = new T.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x0ea5e9, emissiveIntensity: 0.9 });
+      addBox(g, bodyW + 0.04, 0.07, 0.08, neonMat, 0, 0.62, bodyL / 2 + 0.06, false);
+      addBox(g, bodyW + 0.04, 0.07, 0.08, neonMat, 0, 0.62, -bodyL / 2 - 0.06, false);
+    } else {
+      addBox(g, bodyW - 0.24, cabinH, cabinL, paint, 0, cabinBaseY, cabinZ);
+    }
 
-    // Hood scoop / grille / chrome bumpers
-    addBox(g, bodyW * 0.56, 0.22, 0.08, darkTrim, 0, 0.54, bodyL / 2 + 0.03);
-    addBox(g, bodyW * 0.52, 0.06, 0.1, chrome, 0, 0.58, bodyL / 2 + 0.04);
-    addBox(g, bodyW + 0.08, 0.14, 0.16, chrome, 0, 0.32, bodyL / 2 + 0.04);
-    addBox(g, bodyW + 0.08, 0.14, 0.16, chrome, 0, 0.32, -bodyL / 2 - 0.04);
+    // Glass Windows
+    addBox(g, bodyW - 0.32, cabinH - 0.1, cabinL + 0.04, glass, 0, cabinBaseY, cabinZ, false);
+    addBox(g, bodyW - 0.18, cabinH - 0.12, cabinL - 0.24, glass, 0, cabinBaseY, cabinZ, false);
 
-    // Side mirrors
-    addBox(g, 0.18, 0.1, 0.14, paint, -bodyW / 2 - 0.07, 0.92, 0.55);
-    addBox(g, 0.18, 0.1, 0.14, paint, bodyW / 2 + 0.07, 0.92, 0.55);
-
-    // Dual Exhaust pipes (at rear -Z)
-    const exL = addCyl(g, 0.06, 0.06, 0.24, 8, chrome, -0.55, 0.28, -bodyL / 2 - 0.05);
-    exL.rotation.x = Math.PI / 2;
-    const exR = addCyl(g, 0.06, 0.06, 0.24, 8, chrome, 0.55, 0.28, -bodyL / 2 - 0.05);
-    exR.rotation.x = Math.PI / 2;
-
-    // Sport Spoiler or Taxi Sign or SUV Roof Rack
-    if (isSport) {
-      addBox(g, 0.1, 0.22, 0.18, darkTrim, -0.66, 0.96, -bodyL / 2 + 0.28);
-      addBox(g, 0.1, 0.22, 0.18, darkTrim, 0.66, 0.96, -bodyL / 2 + 0.28);
-      addBox(g, bodyW - 0.16, 0.07, 0.32, paint, 0, 1.09, -bodyL / 2 + 0.25);
+    // Front Grille & Bumpers
+    addBox(g, bodyW * 0.62, 0.2, 0.1, carbon, 0, isRaptor ? 0.65 : 0.48, bodyL / 2 + 0.04);
+    if (isRaptor) {
+      // Bullbar + Roof LED Lightbar + Pickup Bed Tire
+      addBox(g, bodyW * 0.72, 0.32, 0.14, chrome, 0, 0.58, bodyL / 2 + 0.15);
+      addBox(g, 1.5, 0.12, 0.18, carbon, 0, cabinBaseY + cabinH / 2 + 0.1, cabinZ + 0.75);
+      addBox(g, 1.38, 0.08, 0.12, headlightMat, 0, cabinBaseY + cabinH / 2 + 0.1, cabinZ + 0.82, false);
+      addCyl(g, 0.42, 0.42, 0.28, 12, tireMat, 0, 1.15, -1.45).rotation.z = Math.PI / 2;
+    } else if (isHyper || isF1) {
+      // GT Carbon Wing + Quad Exhaust
+      addBox(g, 0.1, 0.34, 0.22, carbon, -0.72, 0.92, -bodyL / 2 + 0.28);
+      addBox(g, 0.1, 0.34, 0.22, carbon, 0.72, 0.92, -bodyL / 2 + 0.28);
+      addBox(g, bodyW + 0.12, 0.08, 0.38, isF1 ? paint : carbon, 0, 1.12, -bodyL / 2 + 0.24);
+      // Hood vent
+      addBox(g, 0.8, 0.08, 0.65, carbon, 0, 0.78, 1.15, false);
     } else if (variant === 'taxi') {
       const taxiSign = new T.MeshStandardMaterial({
         color: 0xfef08a,
         emissive: 0xfacc15,
-        emissiveIntensity: 0.7,
+        emissiveIntensity: 0.75,
       });
-      addBox(g, 0.64, 0.2, 0.28, taxiSign, 0, 1.48, 0.05);
-    } else if (isSuv) {
-      addBox(g, 0.08, 0.08, 1.8, darkTrim, -0.65, 1.59, -0.2);
-      addBox(g, 0.08, 0.08, 1.8, darkTrim, 0.65, 1.59, -0.2);
+      addBox(g, 0.7, 0.22, 0.3, taxiSign, 0, cabinBaseY + cabinH / 2 + 0.11, 0.05);
+      // Checkered taxi door stripe
+      const chk = stdMat(0xffffff, 0.5, 0.1, tex.checkered);
+      addBox(g, bodyW + 0.03, 0.16, 2.2, chk, 0, 0.55, 0, false);
     }
 
-    // Headlights (+Z front) & Taillights (-Z rear)
-    addBox(g, 0.34, 0.15, 0.07, headlightMat, -bodyW * 0.32, 0.58, bodyL / 2 + 0.02, false);
-    addBox(g, 0.34, 0.15, 0.07, headlightMat, bodyW * 0.32, 0.58, bodyL / 2 + 0.02, false);
-    addBox(g, 0.36, 0.14, 0.07, taillightMat, -bodyW * 0.32, 0.6, -bodyL / 2 - 0.02, false);
-    addBox(g, 0.36, 0.14, 0.07, taillightMat, bodyW * 0.32, 0.6, -bodyL / 2 - 0.02, false);
+    // Side Mirrors
+    addBox(g, 0.18, 0.1, 0.14, paint, -bodyW / 2 - 0.08, cabinBaseY - 0.06, 0.55);
+    addBox(g, 0.18, 0.1, 0.14, paint, bodyW / 2 + 0.08, cabinBaseY - 0.06, 0.55);
 
-    // Ground light beam projection cones for night driving
+    // Exhaust Pipes
+    const exL = addCyl(g, 0.065, 0.065, 0.26, 8, chrome, -0.58, 0.26, -bodyL / 2 - 0.06);
+    exL.rotation.x = Math.PI / 2;
+    const exR = addCyl(g, 0.065, 0.065, 0.26, 8, chrome, 0.58, 0.26, -bodyL / 2 - 0.06);
+    exR.rotation.x = Math.PI / 2;
+
+    // Headlights & Taillights
+    addBox(g, 0.38, 0.14, 0.08, headlightMat, -bodyW * 0.33, isRaptor ? 0.74 : 0.52, bodyL / 2 + 0.03, false);
+    addBox(g, 0.38, 0.14, 0.08, headlightMat, bodyW * 0.33, isRaptor ? 0.74 : 0.52, bodyL / 2 + 0.03, false);
+    addBox(g, 0.42, 0.14, 0.08, taillightMat, -bodyW * 0.33, isRaptor ? 0.76 : 0.55, -bodyL / 2 - 0.03, false);
+    addBox(g, 0.42, 0.14, 0.08, taillightMat, bodyW * 0.33, isRaptor ? 0.76 : 0.55, -bodyL / 2 - 0.03, false);
+
+    // Headlight ground beams
     const beamMat = new T.MeshBasicMaterial({
-      color: 0xfff3c4,
+      color: isCyber ? 0xa5f3fc : 0xfff3c4,
       transparent: true,
       opacity: 0,
       depthWrite: false,
       side: T.DoubleSide,
     });
-    const beamGeo = new T.ConeGeometry(2.6, 10, 14, 1, true);
-    beamGeo.translate(0, -5, 0);
+    const beamGeo = new T.ConeGeometry(2.8, 11, 14, 1, true);
+    beamGeo.translate(0, -5.5, 0);
     beamGeo.rotateX(Math.PI / 2);
     const beamL = new T.Mesh(beamGeo, beamMat);
-    beamL.position.set(-0.55, 0.45, bodyL / 2 + 0.1);
+    beamL.position.set(-0.55, 0.45, bodyL / 2 + 0.12);
     g.add(beamL);
     const beamR = new T.Mesh(beamGeo, beamMat);
-    beamR.position.set(0.55, 0.45, bodyL / 2 + 0.1);
+    beamR.position.set(0.55, 0.45, bodyL / 2 + 0.12);
     g.add(beamR);
 
-    // Nitro exhaust flame cones
+    // Nitro exhaust flames
     const flameMat = new T.MeshBasicMaterial({
       color: 0x38bdf8,
       transparent: true,
       opacity: 0,
       depthWrite: false,
     });
-    const flameGeo = new T.ConeGeometry(0.16, 0.9, 8);
+    const flameGeo = new T.ConeGeometry(0.18, 0.95, 8);
     flameGeo.rotateX(-Math.PI / 2);
     const flameL = new T.Mesh(flameGeo, flameMat);
-    flameL.position.set(-0.55, 0.28, -bodyL / 2 - 0.48);
+    flameL.position.set(-0.58, 0.26, -bodyL / 2 - 0.52);
     g.add(flameL);
     const flameR = new T.Mesh(flameGeo, flameMat);
-    flameR.position.set(0.55, 0.28, -bodyL / 2 - 0.48);
+    flameR.position.set(0.58, 0.26, -bodyL / 2 - 0.52);
     g.add(flameR);
 
-    // 4 Wheels with steering pivots for front wheels
+    // 4 Steering & Spinning Wheels
     const wheels = [];
     const frontSteers = [];
-    const wheelR = isSuv ? 0.38 : 0.34;
-    const wheelGeo = new T.CylinderGeometry(wheelR, wheelR, 0.26, 14);
+    const wheelR = isRaptor ? 0.44 : 0.35;
+    const wheelW = isRaptor ? 0.32 : 0.27;
+    const wheelGeo = new T.CylinderGeometry(wheelR, wheelR, wheelW, 14);
     wheelGeo.rotateZ(Math.PI / 2);
-    const rimGeo = new T.CylinderGeometry(wheelR * 0.56, wheelR * 0.56, 0.28, 10);
+    const rimGeo = new T.CylinderGeometry(wheelR * 0.58, wheelR * 0.58, wheelW + 0.02, 10);
     rimGeo.rotateZ(Math.PI / 2);
 
     const wPos = [
-      [-bodyW / 2 - 0.02, wheelR, bodyL * 0.31, true],
-      [bodyW / 2 + 0.02, wheelR, bodyL * 0.31, true],
-      [-bodyW / 2 - 0.02, wheelR, -bodyL * 0.31, false],
-      [bodyW / 2 + 0.02, wheelR, -bodyL * 0.31, false],
+      [-bodyW / 2 - 0.03, wheelR, bodyL * 0.32, true],
+      [bodyW / 2 + 0.03, wheelR, bodyL * 0.32, true],
+      [-bodyW / 2 - 0.03, wheelR, -bodyL * 0.32, false],
+      [bodyW / 2 + 0.03, wheelR, -bodyL * 0.32, false],
     ];
     for (const [wx, wy, wz, isFront] of wPos) {
       const steerPivot = new T.Group();
@@ -319,8 +472,7 @@ export function createModelBuilders(T, tex) {
       spinGroup.add(tire);
       const rim = new T.Mesh(rimGeo, rimMat);
       spinGroup.add(rim);
-      // Lug detail bar so spin is clearly visible
-      addBox(spinGroup, 0.29, 0.08, wheelR * 0.9, darkTrim, 0, 0, 0, false);
+      addBox(spinGroup, wheelW + 0.03, 0.08, wheelR * 0.92, carbon, 0, 0, 0, false);
       wheels.push(spinGroup);
     }
 
@@ -335,13 +487,14 @@ export function createModelBuilders(T, tex) {
       flameL,
       flameR,
       name,
+      variant,
       maxSpeed,
-      halfW: bodyW / 2 + 0.15,
-      halfL: bodyL / 2 + 0.15,
+      halfW: bodyW / 2 + 0.18,
+      halfL: bodyL / 2 + 0.18,
     };
   }
 
-  // 3. Detailed Airplane (Passenger Jet / Prop)
+  // 3. Airplanes
   function createAirplane({ jet = true, color = 0xf8fafc, stripe = 0x2563eb } = {}) {
     const g = new T.Group();
     const mBody = stdMat(color, 0.35, 0.3);
@@ -349,7 +502,6 @@ export function createModelBuilders(T, tex) {
     const mGlass = stdMat(0x1e293b, 0.1, 0.85);
     const mMetal = stdMat(0x94a3b8, 0.25, 0.85);
 
-    // Fuselage
     const fuse = addCyl(g, 0.65, 0.58, 7.2, 12, mBody, 0, 0, 0, false);
     fuse.rotation.x = Math.PI / 2;
     const nose = new T.Mesh(new T.ConeGeometry(0.65, 1.5, 12), mBody);
@@ -359,20 +511,14 @@ export function createModelBuilders(T, tex) {
 
     addBox(g, 1.32, 0.18, 5.2, mStripe, 0, 0.08, 0, false);
     addBox(g, 0.85, 0.35, 1.1, mGlass, 0, 0.42, 3.25, false);
-
-    // Main wings & horizontal tail
     addBox(g, 8.8, 0.14, 1.55, mBody, 0, -0.05, 0.4, false);
     addBox(g, 3.4, 0.1, 0.85, mBody, 0, 0.15, -3.1, false);
-    // Vertical tail fin
     addBox(g, 0.16, 1.45, 1.15, mStripe, 0, 0.85, -3.0, false);
 
-    // Engines or propeller
     let prop = null;
     if (jet) {
-      const eL = addCyl(g, 0.28, 0.24, 1.2, 10, mMetal, -2.1, -0.32, 0.65, false);
-      eL.rotation.x = Math.PI / 2;
-      const eR = addCyl(g, 0.28, 0.24, 1.2, 10, mMetal, 2.1, -0.32, 0.65, false);
-      eR.rotation.x = Math.PI / 2;
+      addCyl(g, 0.28, 0.24, 1.2, 10, mMetal, -2.1, -0.32, 0.65, false).rotation.x = Math.PI / 2;
+      addCyl(g, 0.28, 0.24, 1.2, 10, mMetal, 2.1, -0.32, 0.65, false).rotation.x = Math.PI / 2;
     } else {
       prop = new T.Group();
       prop.position.set(0, 0, 5.15);
@@ -381,24 +527,20 @@ export function createModelBuilders(T, tex) {
       g.add(prop);
     }
 
-    // Navigation strobes
-    const navRed = new T.MeshBasicMaterial({ color: 0xff3b3b });
-    const navGreen = new T.MeshBasicMaterial({ color: 0x22ff66 });
-    const navWhite = new T.MeshBasicMaterial({ color: 0xffffff });
-    const lStrobe = new T.Mesh(new T.SphereGeometry(0.16, 6, 6), navRed);
+    const lStrobe = new T.Mesh(new T.SphereGeometry(0.16, 6, 6), new T.MeshBasicMaterial({ color: 0xff3b3b }));
     lStrobe.position.set(-4.4, 0, 0.4);
     g.add(lStrobe);
-    const rStrobe = new T.Mesh(new T.SphereGeometry(0.16, 6, 6), navGreen);
+    const rStrobe = new T.Mesh(new T.SphereGeometry(0.16, 6, 6), new T.MeshBasicMaterial({ color: 0x22ff66 }));
     rStrobe.position.set(4.4, 0, 0.4);
     g.add(rStrobe);
-    const tStrobe = new T.Mesh(new T.SphereGeometry(0.16, 6, 6), navWhite);
+    const tStrobe = new T.Mesh(new T.SphereGeometry(0.16, 6, 6), new T.MeshBasicMaterial({ color: 0xffffff }));
     tStrobe.position.set(0, 1.62, -3.2);
     g.add(tStrobe);
 
     return { group: g, prop, lStrobe, rStrobe, tStrobe };
   }
 
-  // 4. Enterable Exterior Building (House / Villa / Market / Cafe / Clothes / Tower)
+  // 4. Exterior Buildings (House / Shop / Cafe / Clothes / Cinema / Tower)
   function createBuilding({
     x,
     z,
@@ -409,8 +551,8 @@ export function createModelBuilders(T, tex) {
     wallColor = 0xf4ead5,
     roofColor = 0x8c4438,
     accentColor = 0x3b6e7c,
-    kind = 'house', // 'house' | 'shop' | 'cafe' | 'clothes' | 'tower'
-    doorZSide = 1, // +1 = front faces +Z, -1 = front faces -Z (before rotY)
+    kind = 'house', // 'house' | 'shop' | 'cafe' | 'clothes' | 'cinema' | 'tower'
+    doorZSide = 1,
     rotY = 0,
     signLabel = '',
   }) {
@@ -431,29 +573,33 @@ export function createModelBuilders(T, tex) {
       metalness: 0.55,
     });
 
-    // Stone plinth foundation
     addBox(g, w + 0.4, 0.38, d + 0.4, mStone, 0, 0.19, 0);
-    // Main volume
     addBox(g, w, h, d, mWall, 0, 0.38 + h / 2, 0);
 
-    // Corner pillars
     for (const sx of [-1, 1]) {
       for (const sz of [-1, 1]) {
         addBox(g, 0.34, h + 0.08, 0.34, mTrim, sx * (w / 2 - 0.1), 0.38 + h / 2, sz * (d / 2 - 0.1));
       }
     }
 
-    // Roof style
     if (kind === 'tower') {
       addBox(g, w + 0.5, 0.4, d + 0.5, mTrim, 0, 0.38 + h + 0.2, 0);
       addBox(g, w * 0.72, 1.4, d * 0.72, mStone, 0, 0.38 + h + 1.1, 0);
       addBox(g, 0.2, 2.2, 0.2, stdMat(0x94a3b8, 0.25, 0.85), 0, 0.38 + h + 2.8, 0);
+    } else if (kind === 'cinema') {
+      // Grand Cinema Marquee + Neon Pillars
+      addBox(g, w + 0.5, 0.45, d + 0.5, stdMat(0x1e1b4b, 0.5, 0.3), 0, 0.38 + h + 0.22, 0);
+      const marqZ = doorZSide * (d / 2 + 1.1);
+      addBox(g, w * 0.78, 0.9, 2.0, stdMat(0x312e81, 0.4, 0.4), 0, 3.2, marqZ);
+      addBox(g, w * 0.72, 0.65, 2.06, stdMat(0xf43f5e, 0.3, 0.2, null, { emissive: 0xf43f5e, emissiveIntensity: 0.65 }), 0, 3.2, marqZ, false);
+      // Red velvet carpet entrance
+      addBox(g, 2.4, 0.06, 2.2, stdMat(0xb91c1c, 0.8, 0.05), 0, 0.23, doorZSide * (d / 2 + 1.2), false);
     } else if (kind === 'shop' || kind === 'cafe' || kind === 'clothes') {
       addBox(g, w + 0.45, 0.38, d + 0.45, mTrim, 0, 0.38 + h + 0.19, 0);
       const awZ = doorZSide * (d / 2 + 0.9);
       const aw = addBox(g, w * 0.88, 0.22, 1.75, stdMat(accentColor, 0.7, 0.08), 0, 2.95, awZ);
       aw.rotation.x = doorZSide * 0.18;
-      const signGlow = kind === 'clothes' ? 0xec4899 : 0xf59e0b;
+      const signGlow = kind === 'clothes' ? 0xec4899 : kind === 'shop' ? 0x38bdf8 : 0xf59e0b;
       addBox(g, w * 0.58, 0.58, 0.22, stdMat(0x1e293b, 0.5, 0.2), 0, 3.85, doorZSide * (d / 2 + 0.12));
       addBox(g, w * 0.52, 0.44, 0.24, stdMat(signGlow, 0.4, 0.15, null, { emissive: signGlow, emissiveIntensity: 0.35 }), 0, 3.85, doorZSide * (d / 2 + 0.13), false);
     } else {
@@ -474,7 +620,6 @@ export function createModelBuilders(T, tex) {
       addBox(g, 0.72, 1.8, 0.72, stdMat(0x7c453a, 0.9, 0.05, tex.brick), w * 0.26, 0.38 + h + 1.65, -d * 0.18);
     }
 
-    // Front Door + Porch + Welcome Mat
     const fz = doorZSide * (d / 2 + 0.04);
     addBox(g, 1.56, 2.45, 0.22, mTrim, 0, 1.58, fz);
     addBox(g, 1.24, 2.24, 0.26, mWood, 0, 1.48, fz);
@@ -488,7 +633,6 @@ export function createModelBuilders(T, tex) {
     });
     addBox(g, 1.3, 0.05, 0.75, matGlow, 0, 0.22, doorZSide * (d / 2 + 0.72), false);
 
-    // Windows on front & sides
     const stories = Math.max(1, Math.floor((h - 0.5) / 3.2));
     for (let s = 0; s < stories; s++) {
       const wy = 1.85 + s * 3.1;
@@ -504,7 +648,6 @@ export function createModelBuilders(T, tex) {
       }
     }
 
-    // Transform local door vector by rotY
     const localDoorZ = doorZSide * (d / 2 + 1.15);
     const doorWorld = new T.Vector3(
       x + Math.sin(rotY) * localDoorZ,
@@ -530,7 +673,7 @@ export function createModelBuilders(T, tex) {
     };
   }
 
-  // 4B. Baku Burger Drive-Thru Restaurant (McDonald's-inspired Drive-Thru lane!)
+  // 4B. ByteBurger Drive-Thru Restaurant
   function createDriveThruBuilding({ x, z }) {
     const g = new T.Group();
     g.position.set(x, 0, z);
@@ -553,28 +696,24 @@ export function createModelBuilders(T, tex) {
       metalness: 0.5,
     });
 
-    // Main Restaurant Building (shifted slightly +X so Drive-Thru lane sits at x - 7.5 facing the avenue)
     addBox(g, 9.2, 0.35, 11.0, stdMat(0x64748b, 0.85, 0.05, tex.cobble), 1.5, 0.175, 0);
     addBox(g, 8.6, 4.4, 10.2, mRed, 1.5, 2.38, 0);
     addBox(g, 9.2, 0.45, 10.8, mGold, 1.5, 4.75, 0);
 
-    // Giant Voxel Burger Sculpture on the roof!
-    addCyl(g, 1.45, 1.45, 0.45, 14, stdMat(0xe5a95c, 0.8, 0.02), 1.5, 5.2, 0); // bottom bun
-    addCyl(g, 1.52, 1.52, 0.32, 14, stdMat(0x5c3317, 0.9, 0.02), 1.5, 5.58, 0); // patty
-    addBox(g, 2.7, 0.16, 2.7, stdMat(0xfacc15, 0.5, 0.05), 1.5, 5.82, 0); // cheese slice
-    addCyl(g, 1.5, 1.5, 0.2, 14, stdMat(0x22c55e, 0.8, 0.02), 1.5, 6.0, 0); // lettuce
-    addCyl(g, 1.15, 1.48, 0.65, 14, stdMat(0xe5a95c, 0.8, 0.02), 1.5, 6.42, 0); // top bun
+    // Giant Voxel Burger Sculpture on the roof
+    addCyl(g, 1.45, 1.45, 0.45, 14, stdMat(0xe5a95c, 0.8, 0.02), 1.5, 5.2, 0);
+    addCyl(g, 1.52, 1.52, 0.32, 14, stdMat(0x5c3317, 0.9, 0.02), 1.5, 5.58, 0);
+    addBox(g, 2.7, 0.16, 2.7, stdMat(0xfacc15, 0.5, 0.05), 1.5, 5.82, 0);
+    addCyl(g, 1.5, 1.5, 0.2, 14, stdMat(0x22c55e, 0.8, 0.02), 1.5, 6.0, 0);
+    addCyl(g, 1.15, 1.48, 0.65, 14, stdMat(0xe5a95c, 0.8, 0.02), 1.5, 6.42, 0);
 
-    // Illuminated Drive-Thru Canopy & Service Window on West side (-X, facing x=36 road)
+    // Illuminated Drive-Thru Canopy & Service Window on West side
     addBox(g, 4.4, 0.25, 9.5, mGold, -5.0, 3.65, 0);
     addCyl(g, 0.16, 0.18, 3.65, 8, mTrim, -7.0, 1.825, -4.1);
     addCyl(g, 0.16, 0.18, 3.65, 8, mTrim, -7.0, 1.825, 4.1);
-    // Drive-Thru paved lane
     addBox(g, 4.8, 0.06, 15.0, mAsphalt, -5.2, 0.04, 0, false);
-    // Glowing green Drive-Thru stop pad
     addBox(g, 3.4, 0.05, 5.2, new T.MeshStandardMaterial({ color: 0x22c55e, emissive: 0x16a34a, emissiveIntensity: 0.6 }), -5.2, 0.075, 0, false);
 
-    // Service Window & Menu Board
     addBox(g, 0.2, 1.5, 2.6, mWin, -2.85, 1.85, 0, false);
     addBox(g, 0.3, 1.9, 1.6, stdMat(0x0f172a, 0.4, 0.3), -6.9, 1.4, -5.6);
     addBox(g, 0.34, 1.5, 1.3, stdMat(0xfef08a, 0.3, 0, null, { emissive: 0xf59e0b, emissiveIntensity: 0.75 }), -6.88, 1.45, -5.6, false);
@@ -587,46 +726,227 @@ export function createModelBuilders(T, tex) {
     };
   }
 
-  // 5. Spacious Multi-Room House / Shop / Cafe Interiors
+  // 4C. VoltFuel Station (Gas Station with Robot Attendant!)
+  function createFuelStation({ x, z, rotY = 0 }) {
+    const g = new T.Group();
+    g.position.set(x, 0, z);
+    g.rotation.y = rotY;
+
+    const mCanopy = stdMat(0x0f172a, 0.35, 0.65);
+    const mNeon = stdMat(0x22c55e, 0.2, 0.2, null, { emissive: 0x16a34a, emissiveIntensity: 0.75 });
+    const mPillar = stdMat(0xe2e8f0, 0.3, 0.75);
+    const mPump = stdMat(0x10b981, 0.4, 0.4);
+    const mPad = stdMat(0x334155, 0.85, 0.08, tex.asphalt);
+
+    // Concrete apron & glowing refuel zone
+    addBox(g, 13, 0.08, 10, mPad, 0, 0.04, 0, false);
+    addBox(g, 4.4, 0.04, 6.2, stdMat(0x16a34a, 0.4, 0.1, null, { emissive: 0x16a34a, emissiveIntensity: 0.5 }), 0, 0.09, 2.2, false);
+
+    // High Canopy + Neon Trim
+    addBox(g, 12.2, 0.48, 8.6, mCanopy, 0, 4.5, 0);
+    addBox(g, 12.4, 0.14, 8.8, mNeon, 0, 4.32, 0, false);
+    for (const px of [-4.6, 4.6]) {
+      addCyl(g, 0.24, 0.28, 4.3, 8, mPillar, px, 2.15, -2.6);
+      addCyl(g, 0.24, 0.28, 4.3, 8, mPillar, px, 2.15, 2.6);
+    }
+
+    // Fuel Dispensers & Digital Totem
+    for (const fx of [-2.2, 2.2]) {
+      addBox(g, 1.1, 1.9, 0.75, mPump, fx, 0.95, -1.2);
+      addBox(g, 0.7, 0.55, 0.82, stdMat(0x0f172a, 0.2, 0.5), fx, 1.38, -1.2, false);
+      addBox(g, 0.55, 0.35, 0.84, mNeon, fx, 1.38, -1.2, false);
+    }
+    // Price Pylon
+    addBox(g, 1.4, 5.2, 0.55, mCanopy, -5.6, 2.6, 3.8);
+    addBox(g, 1.1, 1.8, 0.6, mNeon, -5.6, 4.0, 3.8, false);
+
+    // Robot Fuel Attendant
+    const robot = createRobot({ color: 0x334155, accent: 0x22c55e, role: 'fuel' });
+    robot.group.position.set(0, 0.08, -1.2);
+    g.add(robot.group);
+
+    const localPad = new T.Vector3(0, 0, 2.2).applyAxisAngle(new T.Vector3(0, 1, 0), rotY);
+    return {
+      group: g,
+      robot,
+      triggerPos: new T.Vector3(x + localPad.x, 0, z + localPad.z),
+      bounds: { minX: x - 3.6, maxX: x + 3.6, minZ: z - 2.2, maxZ: z - 0.3 },
+    };
+  }
+
+  // 4D. MechBot Auto Repair Garage (Robot Mechanics!)
+  function createRepairGarage({ x, z, rotY = 0 }) {
+    const g = new T.Group();
+    g.position.set(x, 0, z);
+    g.rotation.y = rotY;
+
+    const mWall = stdMat(0x334155, 0.7, 0.25, tex.brick);
+    const mOrange = new T.MeshStandardMaterial({
+      color: 0xf97316,
+      emissive: 0xea580c,
+      emissiveIntensity: 0.45,
+      roughness: 0.35,
+    });
+    const mSteel = stdMat(0x94a3b8, 0.25, 0.85);
+    const mFloor = stdMat(0x1e293b, 0.7, 0.15);
+
+    // Open-front Garage Bay
+    addBox(g, 11.4, 0.1, 10.6, mFloor, 0, 0.05, 0, false);
+    addBox(g, 11.4, 4.8, 0.6, mWall, 0, 2.4, -5.0);
+    addBox(g, 0.6, 4.8, 10.0, mWall, -5.4, 2.4, 0);
+    addBox(g, 0.6, 4.8, 10.0, mWall, 5.4, 2.4, 0);
+    addBox(g, 11.6, 0.5, 10.8, mSteel, 0, 4.9, 0);
+    addBox(g, 9.0, 0.85, 0.4, mOrange, 0, 4.35, 5.2, false);
+
+    // Hydraulic Service Ramp & Tool Chests
+    addBox(g, 4.4, 0.06, 6.2, stdMat(0xf59e0b, 0.4, 0.2, null, { emissive: 0xd97706, emissiveIntensity: 0.55 }), 0, 0.11, 1.0, false);
+    addBox(g, 2.4, 1.25, 0.9, stdMat(0xdc2626, 0.4, 0.4), -3.8, 0.65, -3.6);
+    addBox(g, 2.4, 1.25, 0.9, stdMat(0xdc2626, 0.4, 0.4), 3.8, 0.65, -3.6);
+
+    // Mechanic Robot
+    const robot = createRobot({ color: 0x475569, accent: 0xf97316, role: 'mech' });
+    robot.group.position.set(3.2, 0.1, 1.2);
+    robot.group.rotation.y = -Math.PI / 2;
+    g.add(robot.group);
+
+    const localBay = new T.Vector3(0, 0, 1.2).applyAxisAngle(new T.Vector3(0, 1, 0), rotY);
+    return {
+      group: g,
+      robot,
+      triggerPos: new T.Vector3(x + localBay.x, 0, z + localBay.z),
+      bounds: { minX: x - 5.8, maxX: x + 5.8, minZ: z - 5.4, maxZ: z - 3.6 },
+    };
+  }
+
+  // 4E. Apex Arena (5v5 Open-Air Football Stadium!)
+  function createFootballStadium({ x, z }) {
+    const g = new T.Group();
+    g.position.set(x, 0, z);
+
+    const pitchW = 44;
+    const pitchD = 28;
+    const mStand = stdMat(0x334155, 0.82, 0.1);
+    const mSeatBlue = stdMat(0x2563eb, 0.7, 0.1);
+    const mSeatRed = stdMat(0xdc2626, 0.7, 0.1);
+    const mGoalPost = stdMat(0xf8fafc, 0.25, 0.7);
+    const mNet = new T.MeshStandardMaterial({ color: 0xe2e8f0, transparent: true, opacity: 0.42, side: T.DoubleSide });
+    const mSteel = stdMat(0x64748b, 0.35, 0.8);
+
+    // Concrete Stadium Apron + Crisp Striped Grass Pitch
+    addBox(g, pitchW + 16, 0.1, pitchD + 16, stdMat(0x475569, 0.85, 0.05, tex.cobble), 0, 0.03, 0, false);
+    const pitch = new T.Mesh(
+      new T.PlaneGeometry(pitchW, pitchD),
+      new T.MeshStandardMaterial({ map: tex.pitchTurf, roughness: 0.88, metalness: 0.02 })
+    );
+    pitch.rotation.x = -Math.PI / 2;
+    pitch.position.y = 0.09;
+    pitch.receiveShadow = true;
+    g.add(pitch);
+
+    // Low Advertising Perimeter Boards (with North/South wide entry gaps so players can walk straight in!)
+    const boardMat = stdMat(0x0f172a, 0.45, 0.25);
+    addBox(g, 16, 0.9, 0.45, boardMat, -14, 0.45, -pitchD / 2 - 1.2);
+    addBox(g, 16, 0.9, 0.45, boardMat, 14, 0.45, -pitchD / 2 - 1.2);
+    addBox(g, 16, 0.9, 0.45, boardMat, -14, 0.45, pitchD / 2 + 1.2);
+    addBox(g, 16, 0.9, 0.45, boardMat, 14, 0.45, pitchD / 2 + 1.2);
+
+    // Tiered Grandstands (North & South)
+    for (let tier = 0; tier < 3; tier++) {
+      const yOff = 1.0 + tier * 1.1;
+      const zOff = pitchD / 2 + 3.2 + tier * 1.8;
+      addBox(g, pitchW + 4, 1.1, 1.8, mStand, 0, yOff, -zOff);
+      addBox(g, pitchW + 2, 0.3, 1.2, mSeatBlue, 0, yOff + 0.65, -zOff);
+      addBox(g, pitchW + 4, 1.1, 1.8, mStand, 0, yOff, zOff);
+      addBox(g, pitchW + 2, 0.3, 1.2, mSeatRed, 0, yOff + 0.65, zOff);
+    }
+
+    // 4 Stadium Floodlight Towers
+    const floodMat = new T.MeshStandardMaterial({ color: 0xf8fafc, emissive: 0xfffbeb, emissiveIntensity: 1.0 });
+    for (const sx of [-1, 1]) {
+      for (const sz of [-1, 1]) {
+        const fx = sx * (pitchW / 2 + 5.5);
+        const fz = sz * (pitchD / 2 + 5.5);
+        addCyl(g, 0.35, 0.5, 13.5, 8, mSteel, fx, 6.75, fz);
+        addBox(g, 3.2, 1.4, 0.4, mSteel, fx, 13.8, fz);
+        addBox(g, 2.8, 1.0, 0.45, floodMat, fx, 13.8, fz, false);
+      }
+    }
+
+    // Two 3D Goals (West = Blue defends at -pitchW/2, East = Red defends at +pitchW/2)
+    const goalHalfW = 3.2;
+    const goalH = 2.4;
+    for (const side of [-1, 1]) {
+      const gx = side * (pitchW / 2 - 0.5);
+      addCyl(g, 0.1, 0.1, goalH, 8, mGoalPost, gx, goalH / 2, -goalHalfW);
+      addCyl(g, 0.1, 0.1, goalH, 8, mGoalPost, gx, goalH / 2, goalHalfW);
+      addCyl(g, 0.1, 0.1, goalHalfW * 2, 8, mGoalPost, gx, goalH, 0).rotation.x = Math.PI / 2;
+      addBox(g, 1.8, goalH, goalHalfW * 2, mNet, gx + side * 0.9, goalH / 2, 0, false);
+    }
+
+    // Stadium Scoreboard Arch on North side
+    addBox(g, 9.0, 2.4, 0.6, stdMat(0x0f172a, 0.3, 0.4), 0, 5.8, -pitchD / 2 - 6.8);
+    addBox(g, 8.2, 1.7, 0.64, stdMat(0x38bdf8, 0.2, 0.2, null, { emissive: 0x0284c7, emissiveIntensity: 0.7 }), 0, 5.8, -pitchD / 2 - 6.8, false);
+
+    // Football Mesh (placed in world coordinates inside stadium)
+    const ball = new T.Mesh(
+      new T.SphereGeometry(0.42, 14, 12),
+      stdMat(0xf8fafc, 0.35, 0.1)
+    );
+    ball.castShadow = true;
+    ball.position.set(x, 0.48, z);
+
+    return {
+      group: g,
+      ball,
+      centerX: x,
+      centerZ: z,
+      halfW: pitchW / 2 - 1.2,
+      halfD: pitchD / 2 - 1.0,
+      goalHalfW,
+      triggerPos: new T.Vector3(x, 0, z - pitchD / 2 + 1.8),
+      // Grandstand solid outer colliders so cars don't drive onto bleachers
+      colliders: [
+        { minX: x - pitchW / 2 - 3, maxX: x + pitchW / 2 + 3, minZ: z - pitchD / 2 - 8.5, maxZ: z - pitchD / 2 - 2.0 },
+        { minX: x - pitchW / 2 - 3, maxX: x + pitchW / 2 + 3, minZ: z + pitchD / 2 + 2.0, maxZ: z + pitchD / 2 + 8.5 },
+      ],
+    };
+  }
+
+  // 5. Spacious Enterable Interiors (Home Villa, FreshMart, Horizon Cafe, Aura Boutique, Starlight Cinema)
   function createInteriorZone(kind, originX, originZ) {
     const g = new T.Group();
     g.position.set(originX, 0, originZ);
 
-    const W = kind === 'home' ? 24 : 20;
-    const D = kind === 'home' ? 20 : 16;
-    const H = 4.8;
+    const W = (kind === 'home' || kind === 'cinema') ? 24 : 20;
+    const D = (kind === 'home' || kind === 'cinema') ? 20 : 16;
+    const H = kind === 'cinema' ? 6.2 : 4.8;
 
     const mWood = stdMat(0x9a6b44, 0.72, 0.05, tex.woodPlanks);
     const mTile = stdMat(0xe5eaee, 0.45, 0.08, tex.marbleTile);
-    const mWall = stdMat(0xf3ede2, 0.88, 0.02, tex.plaster);
+    const mWall = stdMat(kind === 'cinema' ? 0x1e1b3a : 0xf3ede2, 0.88, 0.02, kind === 'cinema' ? null : tex.plaster);
     const mWallAccent = stdMat(0x3a5a6b, 0.82, 0.04);
-    const mCeiling = stdMat(0xe8e2d8, 0.9, 0.02);
+    const mCeiling = stdMat(kind === 'cinema' ? 0x0f172a : 0xe8e2d8, 0.9, 0.02);
     const mBeam = stdMat(0x5a3d28, 0.8, 0.04);
 
-    // Floor & Ceiling
-    addBox(g, W, 0.25, D, kind === 'shop' ? mTile : mWood, 0, -0.125, 0, false);
+    addBox(g, W, 0.25, D, kind === 'shop' ? mTile : kind === 'cinema' ? stdMat(0x7f1d1d, 0.9, 0.02) : mWood, 0, -0.125, 0, false);
     addBox(g, W, 0.3, D, mCeiling, 0, H + 0.15, 0, false);
 
-    // Ceiling beams
     for (let bx = -W / 2 + 3; bx < W / 2; bx += 4) {
       addBox(g, 0.35, 0.28, D - 0.4, mBeam, bx, H - 0.14, 0, false);
     }
 
-    // Perimeter Walls (North -Z, South +Z, West -X, East +X)
     addBox(g, W, H, 0.4, mWall, 0, H / 2, -D / 2, false);
     addBox(g, W, H, 0.4, mWall, 0, H / 2, D / 2, false);
     addBox(g, 0.4, H, D, mWall, -W / 2, H / 2, 0, false);
     addBox(g, 0.4, H, D, mWall, W / 2, H / 2, 0, false);
 
-    // Interior ambient + warm point lights
-    const roomLight1 = new T.PointLight(0xffe6bd, 1.35, 28, 1.3);
+    const roomLight1 = new T.PointLight(kind === 'cinema' ? 0x818cf8 : 0xffe6bd, kind === 'cinema' ? 0.9 : 1.35, 30, 1.3);
     roomLight1.position.set(-4, H - 0.8, -2);
     g.add(roomLight1);
-    const roomLight2 = new T.PointLight(0xfff1d6, 1.25, 28, 1.3);
+    const roomLight2 = new T.PointLight(kind === 'cinema' ? 0xf472b6 : 0xfff1d6, kind === 'cinema' ? 0.85 : 1.25, 30, 1.3);
     roomLight2.position.set(5, H - 0.8, 2);
     g.add(roomLight2);
 
-    // Exit door at front (+Z wall center)
     const exitMat = new T.MeshStandardMaterial({
       color: 0x34d399,
       emissive: 0x10b981,
@@ -638,7 +958,7 @@ export function createModelBuilders(T, tex) {
 
     const interactables = [
       {
-        name: 'Çölə çıx',
+        name: 'Exit to City',
         x: originX,
         z: originZ + D / 2 - 1.2,
         r: 2.2,
@@ -648,26 +968,20 @@ export function createModelBuilders(T, tex) {
     const colliders = [];
     let fireLight = null;
     let tvScreen = null;
+    let cinemaScreen = null;
 
     if (kind === 'home') {
-      // === GRAND MULTI-ROOM VILLA INTERIOR (24x20m) ===
-      // Partition wall dividing Bedroom/Bath (West) from Living/Kitchen (East) with wide open archways
       addBox(g, 0.35, H, 6.2, mWallAccent, -2.5, H / 2, -6.9, false);
       addBox(g, 0.35, H, 5.2, mWallAccent, -2.5, H / 2, 3.2, false);
-      addBox(g, 0.35, 1.3, 4.4, mWallAccent, -2.5, H - 0.65, -1.6, false); // archway lintel
-
-      // Bathroom wall (South-West corner)
+      addBox(g, 0.35, 1.3, 4.4, mWallAccent, -2.5, H - 0.65, -1.6, false);
       addBox(g, 6.5, H, 0.35, mWall, -8.5, H / 2, 2.2, false);
       addBox(g, 1.8, H, 0.35, mWall, -3.4, H / 2, 2.2, false);
       addBox(g, 1.6, 1.3, 0.35, mWall, -4.8, H - 0.65, 2.2, false);
 
-      // Tiled zones (Kitchen North-East, Bathroom South-West)
       addBox(g, 10.5, 0.04, 8.2, mTile, 6.2, 0.02, -5.6, false);
       addBox(g, 9.2, 0.04, 7.4, mTile, -7.2, 0.02, 6.0, false);
 
-      // 1) LIVING ROOM (South-East: x=+4..+10, z=+1..+8)
-      addBox(g, 6.4, 0.04, 4.6, stdMat(0xb91c1c, 0.92, 0.02), 5.6, 0.02, 3.6, false); // Persian rug
-      // L-Sofa
+      addBox(g, 6.4, 0.04, 4.6, stdMat(0xb91c1c, 0.92, 0.02), 5.6, 0.02, 3.6, false);
       const mSofa = stdMat(0x334155, 0.85, 0.05);
       const mCushion = stdMat(0xf59e0b, 0.8, 0.05);
       addBox(g, 4.2, 0.5, 1.25, mSofa, 5.6, 0.25, 1.5);
@@ -675,87 +989,57 @@ export function createModelBuilders(T, tex) {
       addBox(g, 1.25, 0.5, 3.2, mSofa, 8.2, 0.25, 2.5);
       addBox(g, 0.7, 0.35, 0.35, mCushion, 4.5, 0.66, 1.32);
       addBox(g, 0.7, 0.35, 0.35, mCushion, 6.5, 0.66, 1.32);
-      // Coffee table
       addBox(g, 2.1, 0.38, 1.15, mBeam, 5.4, 0.19, 3.4);
       addBox(g, 1.9, 0.06, 0.95, stdMat(0xbae6fd, 0.1, 0.6), 5.4, 0.41, 3.4);
-      // Animated TV & Console against East wall
+
       addBox(g, 0.7, 0.7, 3.4, mBeam, 11.2, 0.35, 3.6);
       addBox(g, 0.16, 1.65, 2.8, stdMat(0x0f172a, 0.25, 0.5), 11.45, 1.75, 3.6);
-      tvScreen = new T.MeshStandardMaterial({
-        color: 0x38bdf8,
-        emissive: 0x0284c7,
-        emissiveIntensity: 0.9,
-      });
+      tvScreen = new T.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x0284c7, emissiveIntensity: 0.9 });
       addBox(g, 0.18, 1.4, 2.55, tvScreen, 11.35, 1.75, 3.6, false);
 
-      // Fireplace (East wall North of TV)
       addBox(g, 1.2, 2.6, 2.4, stdMat(0x78716c, 0.9, 0.05, tex.brick), 11.3, 1.3, -0.4);
       addBox(g, 0.7, 0.9, 1.2, stdMat(0x18181b, 0.95, 0), 10.9, 0.55, -0.4, false);
-      const fireMesh = new T.MeshStandardMaterial({
-        color: 0xff6b00,
-        emissive: 0xff4500,
-        emissiveIntensity: 1.4,
-      });
-      addBox(g, 0.4, 0.45, 0.75, fireMesh, 10.95, 0.35, -0.4, false);
+      addBox(g, 0.4, 0.45, 0.75, new T.MeshStandardMaterial({ color: 0xff6b00, emissive: 0xff4500, emissiveIntensity: 1.4 }), 10.95, 0.35, -0.4, false);
       fireLight = new T.PointLight(0xff7b24, 1.6, 11, 1.8);
       fireLight.position.set(9.8, 0.9, -0.4);
       g.add(fireLight);
 
-      // Tall Bookcase
       addBox(g, 0.6, 3.1, 2.2, mBeam, 11.4, 1.55, 7.3);
 
-      // 2) KITCHEN & DINING (North-East: x=+1..+11, z=-9..-2)
       const mCab = stdMat(0xf8fafc, 0.4, 0.12);
       const mCounter = stdMat(0x1e293b, 0.3, 0.35);
       addBox(g, 6.2, 0.95, 1.0, mCab, 5.2, 0.475, -9.2);
       addBox(g, 6.3, 0.08, 1.08, mCounter, 5.2, 0.98, -9.2);
-      addBox(g, 5.8, 0.95, 0.6, mCab, 5.2, 3.1, -9.4); // upper cabinets
-      // Fridge
+      addBox(g, 5.8, 0.95, 0.6, mCab, 5.2, 3.1, -9.4);
       addBox(g, 1.25, 2.6, 1.15, stdMat(0xcbd5e1, 0.25, 0.8), 10.4, 1.3, -9.1);
-      // Stove & Pot
       addBox(g, 1.2, 0.96, 1.05, stdMat(0x334155, 0.35, 0.7), 6.2, 0.48, -9.18);
       addCyl(g, 0.25, 0.22, 0.24, 10, stdMat(0x94a3b8, 0.2, 0.85), 6.2, 1.12, -9.18);
-      // Dining Table & 4 Chairs
       addBox(g, 2.8, 0.1, 1.65, mBeam, 5.2, 0.88, -5.0);
-      for (const lx of [-1.2, 1.2]) {
-        for (const lz of [-0.65, 0.65]) {
-          addBox(g, 0.12, 0.86, 0.12, mBeam, 5.2 + lx, 0.43, -5.0 + lz);
-        }
-      }
-      for (const cx of [-1.9, 1.9]) {
-        addBox(g, 0.55, 0.48, 0.55, mSofa, 5.2 + cx, 0.24, -5.0);
-      }
-      for (const cz of [-1.2, 1.2]) {
-        addBox(g, 0.55, 0.48, 0.55, mSofa, 5.2, 0.24, -5.0 + cz);
-      }
+      for (const lx of [-1.2, 1.2]) for (const lz of [-0.65, 0.65]) addBox(g, 0.12, 0.86, 0.12, mBeam, 5.2 + lx, 0.43, -5.0 + lz);
+      for (const cx of [-1.9, 1.9]) addBox(g, 0.55, 0.48, 0.55, mSofa, 5.2 + cx, 0.24, -5.0);
+      for (const cz of [-1.2, 1.2]) addBox(g, 0.55, 0.48, 0.55, mSofa, 5.2, 0.24, -5.0 + cz);
 
-      // 3) BEDROOM (North-West: x=-11..-3, z=-9..+1.5)
-      // Double Bed
       addBox(g, 3.0, 0.45, 2.4, mBeam, -9.4, 0.225, -5.8);
       addBox(g, 2.8, 0.32, 2.2, stdMat(0xf1f5f9, 0.85, 0.02), -9.4, 0.58, -5.8);
       addBox(g, 2.0, 0.28, 2.24, stdMat(0x2563eb, 0.85, 0.03), -8.9, 0.61, -5.8);
       addBox(g, 0.55, 0.18, 0.8, stdMat(0xffffff, 0.9, 0), -10.35, 0.8, -6.35);
       addBox(g, 0.55, 0.18, 0.8, stdMat(0xffffff, 0.9, 0), -10.35, 0.8, -5.25);
-      // Bedside table + glowing lamp
       addBox(g, 0.7, 0.6, 0.7, mBeam, -10.6, 0.3, -8.0);
       addBox(g, 0.35, 0.42, 0.35, stdMat(0xfef08a, 0.3, 0, null, { emissive: 0xfacc15, emissiveIntensity: 0.9 }), -10.6, 0.92, -8.0, false);
-      // Wardrobe & Gaming PC Desk
       addBox(g, 2.6, 2.9, 0.9, mBeam, -5.8, 1.45, -9.2);
       addBox(g, 2.2, 0.08, 0.95, mCounter, -6.4, 0.82, -0.8);
       addBox(g, 0.1, 0.72, 1.25, stdMat(0x0f172a, 0.2, 0.5), -6.4, 1.38, -0.8);
       addBox(g, 0.12, 0.6, 1.1, stdMat(0x60a5fa, 0.2, 0, null, { emissive: 0x3b82f6, emissiveIntensity: 0.9 }), -6.32, 1.38, -0.8, false);
 
-      // 4) BATHROOM (South-West: x=-11..-3, z=+2.6..+9.4)
-      addBox(g, 1.2, 0.75, 2.5, stdMat(0xffffff, 0.2, 0.1), -10.6, 0.375, 7.6); // bathtub
-      addBox(g, 1.0, 0.85, 1.8, mCab, -10.8, 0.425, 4.3); // sink vanity
-      addBox(g, 0.08, 1.2, 1.4, stdMat(0xbae6fd, 0.05, 0.95), -11.65, 1.65, 4.3, false); // mirror
+      addBox(g, 1.2, 0.75, 2.5, stdMat(0xffffff, 0.2, 0.1), -10.6, 0.375, 7.6);
+      addBox(g, 1.0, 0.85, 1.8, mCab, -10.8, 0.425, 4.3);
+      addBox(g, 0.08, 1.2, 1.4, stdMat(0xbae6fd, 0.05, 0.95), -11.65, 1.65, 4.3, false);
 
-      // Interactive zones inside Home
       interactables.push(
-        { name: 'Yataqda dincəl (Enerji +45)', x: originX - 8.5, z: originZ - 5.8, r: 2.8, type: 'home_bed' },
-        { name: 'Mətbəxdə yemək bişir (Aclıq +40)', x: originX + 5.8, z: originZ - 7.4, r: 2.8, type: 'home_kitchen' },
-        { name: 'TV və Divan (Əhval +30)', x: originX + 6.0, z: originZ + 3.4, r: 2.8, type: 'home_tv' },
-        { name: 'Kompüterdə oyun oyna (Əhval +25)', x: originX - 6.0, z: originZ - 1.2, r: 2.4, type: 'home_pc' }
+        { name: 'Rest in Bed (Energy +45)', x: originX - 8.5, z: originZ - 5.8, r: 2.8, type: 'home_bed' },
+        { name: 'Cook Home Meal (Hunger +45)', x: originX + 5.8, z: originZ - 7.4, r: 2.8, type: 'home_kitchen' },
+        { name: 'Watch Lounge TV (Mood +30)', x: originX + 6.0, z: originZ + 3.4, r: 2.8, type: 'home_tv' },
+        { name: 'Play Studio PC (Mood +25, +$25)', x: originX - 6.0, z: originZ - 1.2, r: 2.4, type: 'home_pc' }
       );
       colliders.push(
         { minX: originX - 2.75, maxX: originX - 2.25, minZ: originZ - 10, maxZ: originZ - 3.8 },
@@ -763,7 +1047,6 @@ export function createModelBuilders(T, tex) {
         { minX: originX - 11.8, maxX: originX - 5.3, minZ: originZ + 1.95, maxZ: originZ + 2.45 }
       );
     } else if (kind === 'shop') {
-      // === SPACIOUS SUPERMARKET INTERIOR (20x16m) ===
       const mShelf = stdMat(0x475569, 0.6, 0.3);
       const colors = [0xef4444, 0xf59e0b, 0x22c55e, 0x3b82f6, 0xa855f7];
       for (const ax of [-4.5, 0, 4.5]) {
@@ -772,60 +1055,47 @@ export function createModelBuilders(T, tex) {
           const itemMat = stdMat(colors[(i + Math.abs(Math.round(ax))) % colors.length], 0.5, 0.1);
           addBox(g, 1.34, 0.36, 0.72, itemMat, ax, 1.0 + (i % 2) * 0.65, -3.6 + i * 1.1, false);
         }
-        colliders.push({
-          minX: originX + ax - 0.8,
-          maxX: originX + ax + 0.8,
-          minZ: originZ - 4.9,
-          maxZ: originZ + 2.5,
-        });
+        colliders.push({ minX: originX + ax - 0.8, maxX: originX + ax + 0.8, minZ: originZ - 4.9, maxZ: originZ + 2.5 });
       }
-      // Refrigerated coolers along back wall
       addBox(g, 14, 2.7, 1.1, stdMat(0x0284c7, 0.25, 0.4, null, { emissive: 0x0369a1, emissiveIntensity: 0.35 }), 0, 1.35, -7.2);
-      // Checkout counter
       addBox(g, 4.4, 1.05, 1.1, stdMat(0x1e293b, 0.5, 0.2), -5.6, 0.525, 4.8);
       addBox(g, 0.7, 0.45, 0.6, stdMat(0x94a3b8, 0.3, 0.7), -5.6, 1.25, 4.8);
-      const cashier = createCharacter({ shirt: 0x10b981, hair: 0x291d16 });
+      const cashier = createCharacter({ gender: 'female', shirt: 0x10b981, hair: 0x291d16 });
       cashier.group.position.set(-5.6, 0, 5.9);
       cashier.group.rotation.y = Math.PI;
       g.add(cashier.group);
 
       interactables.push(
-        { name: 'Marketdən ərzaq al (-18 AZN, Aclıq +38)', x: originX, z: originZ + 3.4, r: 3.0, type: 'shop_buy' },
-        { name: 'Kassir ilə danış', x: originX - 5.6, z: originZ + 3.8, r: 2.5, type: 'npc' }
+        { name: 'Buy Fresh Groceries ($18 · Hunger +40)', x: originX, z: originZ + 3.4, r: 3.0, type: 'shop_buy' },
+        { name: 'Talk to Cashier', x: originX - 5.6, z: originZ + 3.8, r: 2.5, type: 'npc', npcName: 'Market Cashier' }
       );
     } else if (kind === 'cafe') {
-      // === SPACIOUS CAFE INTERIOR (20x16m) ===
       const mBar = stdMat(0x5c3d28, 0.6, 0.08, tex.woodPlanks);
       addBox(g, 7.6, 1.1, 1.3, mBar, 0, 0.55, -5.2);
-      addBox(g, 1.5, 0.75, 0.9, stdMat(0xcbd5e1, 0.2, 0.85), -1.8, 1.48, -5.2); // espresso machine
-      addBox(g, 2.2, 0.65, 0.9, stdMat(0xbae6fd, 0.15, 0.4, null, { emissive: 0xfef08a, emissiveIntensity: 0.25 }), 1.5, 1.42, -5.2); // pastry display
+      addBox(g, 1.5, 0.75, 0.9, stdMat(0xcbd5e1, 0.2, 0.85), -1.8, 1.48, -5.2);
+      addBox(g, 2.2, 0.65, 0.9, stdMat(0xbae6fd, 0.15, 0.4, null, { emissive: 0xfef08a, emissiveIntensity: 0.25 }), 1.5, 1.42, -5.2);
 
-      const barista = createCharacter({ shirt: 0x78350f, cap: 0x1e293b });
+      const barista = createCharacter({ gender: 'male', shirt: 0x78350f, cap: 0x1e293b });
       barista.group.position.set(0, 0, -6.4);
       g.add(barista.group);
 
-      // Cozy cafe tables & warm pendant lights
-      const tableCoords = [[-5.5, -0.5], [5.5, -0.5], [-5.5, 4.0], [5.5, 4.0]];
-      for (const [tx, tz] of tableCoords) {
+      for (const [tx, tz] of [[-5.5, -0.5], [5.5, -0.5], [-5.5, 4.0], [5.5, 4.0]]) {
         addCyl(g, 0.85, 0.85, 0.08, 12, mBar, tx, 0.86, tz);
         addCyl(g, 0.09, 0.12, 0.84, 8, stdMat(0x1f2937, 0.4, 0.7), tx, 0.42, tz);
         addBox(g, 0.5, 0.48, 0.5, stdMat(0xb45309, 0.75, 0.05), tx - 1.2, 0.24, tz);
         addBox(g, 0.5, 0.48, 0.5, stdMat(0xb45309, 0.75, 0.05), tx + 1.2, 0.24, tz);
-        // Pendant lamp shade
         addCyl(g, 0.15, 0.4, 0.35, 10, stdMat(0xfbbf24, 0.3, 0.4, null, { emissive: 0xf59e0b, emissiveIntensity: 0.7 }), tx, 3.2, tz, false);
       }
 
       interactables.push(
-        { name: 'Qəhvə və kruassan al (-14 AZN, Əhval +30)', x: originX, z: originZ - 3.4, r: 3.0, type: 'cafe_buy' },
-        { name: 'Barista ilə söhbət et', x: originX + 2.2, z: originZ - 3.6, r: 2.5, type: 'npc' }
+        { name: 'Order Latte & Croissant ($14 · Mood +32)', x: originX, z: originZ - 3.4, r: 3.0, type: 'cafe_buy' },
+        { name: 'Chat with Barista', x: originX + 2.2, z: originZ - 3.6, r: 2.5, type: 'npc', npcName: 'Horizon Barista' }
       );
     } else if (kind === 'clothes') {
-      // === SPACIOUS CLOTHING BOUTIQUE INTERIOR (20x16m) ===
-      addBox(g, 9.0, 0.04, 6.0, stdMat(0xfdf2f8, 0.85, 0.05), 0, 0.02, -0.5, false); // fashion carpet
+      addBox(g, 9.0, 0.04, 6.0, stdMat(0xfdf2f8, 0.85, 0.05), 0, 0.02, -0.5, false);
       const mChrome = stdMat(0xe2e8f0, 0.15, 0.92);
       const rackColors = [0x2563eb, 0x111827, 0xd97706, 0x10b981, 0xdc2626];
 
-      // 3 Clothing Racks with hanging garments
       for (const [rx, rz] of [[-5.2, -2.5], [5.2, -2.5], [-5.2, 2.5]]) {
         addCyl(g, 0.05, 0.05, 1.7, 6, mChrome, rx - 1.4, 0.85, rz);
         addCyl(g, 0.05, 0.05, 1.7, 6, mChrome, rx + 1.4, 0.85, rz);
@@ -836,29 +1106,65 @@ export function createModelBuilders(T, tex) {
         colliders.push({ minX: originX + rx - 1.6, maxX: originX + rx + 1.6, minZ: originZ + rz - 0.5, maxZ: originZ + rz + 0.5 });
       }
 
-      // Display Mannequins on pedestals
-      for (const [mx, shirtCol] of [[-2.4, 0xf43f5e], [2.4, 0x3b82f6]]) {
+      for (const [mx, shirtCol, gen] of [[-2.4, 0xf43f5e, 'female'], [2.4, 0x3b82f6, 'male']]) {
         addCyl(g, 0.7, 0.75, 0.35, 12, stdMat(0xf8fafc, 0.4, 0.1), mx, 0.175, -5.8);
-        const man = createCharacter({ shirt: shirtCol, pants: 0x0f172a, cap: 0xfacc15 });
+        const man = createCharacter({ gender: gen, shirt: shirtCol, pants: 0x0f172a, cap: gen === 'male' ? 0xfacc15 : null });
         man.group.position.set(mx, 0.35, -5.8);
         g.add(man.group);
       }
 
-      // Dressing Mirror (East wall)
       addBox(g, 0.12, 2.8, 3.6, stdMat(0xdbeafe, 0.05, 0.95), 9.65, 1.5, 1.5, false);
       addBox(g, 0.16, 3.0, 3.85, mBeam, 9.75, 1.5, 1.5, false);
-
-      // Checkout counter & Fashion Stylist NPC
       addBox(g, 4.2, 1.05, 1.1, stdMat(0x1e293b, 0.4, 0.25), 5.2, 0.525, 4.6);
-      const stylist = createCharacter({ shirt: 0xec4899, hair: 0x1e1b18 });
+      const stylist = createCharacter({ gender: 'female', shirt: 0xec4899, hair: 0x1e1b18 });
       stylist.group.position.set(5.2, 0, 5.8);
       stylist.group.rotation.y = Math.PI;
       g.add(stylist.group);
 
       interactables.push(
-        { name: 'Geyim seç və dəyiş', x: originX - 5.2, z: originZ - 0.8, r: 3.2, type: 'clothes_rack' },
-        { name: 'Güzgüdə geyim sına', x: originX + 7.8, z: originZ + 1.5, r: 3.0, type: 'clothes_rack' },
-        { name: 'Moda məsləhətçisi ilə danış', x: originX + 5.2, z: originZ + 3.5, r: 2.6, type: 'npc' }
+        { name: 'Open Wardrobe & Style Picker', x: originX - 5.2, z: originZ - 0.8, r: 3.2, type: 'clothes_rack' },
+        { name: 'Try Outfits at Mirror', x: originX + 7.8, z: originZ + 1.5, r: 3.0, type: 'clothes_rack' },
+        { name: 'Talk to Fashion Stylist', x: originX + 5.2, z: originZ + 3.5, r: 2.6, type: 'npc', npcName: 'Aura Stylist' }
+      );
+    } else if (kind === 'cinema') {
+      // === STARLIGHT CINEMA AUDITORIUM (24x20m) ===
+      // Giant Glowing Cinema Screen on North Wall
+      addBox(g, 16.5, 5.0, 0.35, stdMat(0x090d16, 0.3, 0.4), 0, 3.2, -9.5);
+      cinemaScreen = new T.MeshStandardMaterial({
+        color: 0x60a5fa,
+        emissive: 0x3b82f6,
+        emissiveIntensity: 1.0,
+        roughness: 0.2,
+      });
+      addBox(g, 15.2, 4.2, 0.42, cinemaScreen, 0, 3.2, -9.4, false);
+
+      // Stepped Velvet Theater Seating Rows
+      const mSeat = stdMat(0xdc2626, 0.8, 0.05);
+      const mStep = stdMat(0x1e1b2e, 0.85, 0.05);
+      for (let row = 0; row < 3; row++) {
+        const rz = -1.5 + row * 2.6;
+        const ry = row * 0.42;
+        addBox(g, 14.5, ry + 0.15, 2.2, mStep, 0, ry / 2, rz, false);
+        for (let sx = -5.6; sx <= 5.6; sx += 1.6) {
+          if (Math.abs(sx) < 0.9) continue; // center aisle
+          addBox(g, 1.1, 0.5, 0.9, mSeat, sx, ry + 0.38, rz);
+          addBox(g, 1.1, 0.85, 0.25, mSeat, sx, ry + 0.72, rz + 0.35);
+        }
+        colliders.push({ minX: originX - 7.0, maxX: originX - 1.1, minZ: originZ + rz - 0.6, maxZ: originZ + rz + 0.6 });
+        colliders.push({ minX: originX + 1.1, maxX: originX + 7.0, minZ: originZ + rz - 0.6, maxZ: originZ + rz + 0.6 });
+      }
+
+      // Popcorn & Ticket Counter near East Entrance
+      addBox(g, 4.2, 1.05, 1.2, stdMat(0x1e293b, 0.4, 0.25), 6.8, 0.525, 6.2);
+      addBox(g, 1.0, 0.8, 0.8, stdMat(0xfacc15, 0.3, 0.2, null, { emissive: 0xf59e0b, emissiveIntensity: 0.45 }), 6.8, 1.45, 6.2, false);
+      const usherBot = createRobot({ color: 0x312e81, accent: 0xf43f5e, role: 'civic' });
+      usherBot.group.position.set(6.8, 0, 7.3);
+      usherBot.group.rotation.y = Math.PI;
+      g.add(usherBot.group);
+
+      interactables.push(
+        { name: 'Watch Movie Screening', x: originX, z: originZ - 4.8, r: 3.4, type: 'cinema_screen' },
+        { name: 'Buy Ticket & Caramel Popcorn', x: originX + 6.8, z: originZ + 4.8, r: 2.8, type: 'cinema_counter' }
       );
     }
 
@@ -873,6 +1179,7 @@ export function createModelBuilders(T, tex) {
       colliders,
       fireLight,
       tvScreen,
+      cinemaScreen,
     };
   }
 
@@ -882,11 +1189,16 @@ export function createModelBuilders(T, tex) {
     addCyl,
     addContactShadow,
     createCharacter,
+    setCharacterGender,
     applyOutfit,
+    createRobot,
     createCar,
     createAirplane,
     createBuilding,
     createDriveThruBuilding,
+    createFuelStation,
+    createRepairGarage,
+    createFootballStadium,
     createInteriorZone,
   };
 }

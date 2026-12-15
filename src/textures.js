@@ -1,4 +1,4 @@
-// Procedural Minecraft-inspired & realistic surface textures for Three.js
+// Procedural voxel & realistic surface textures for Three.js (zero external 404 assets)
 export function createTextures(T, renderer) {
   const maxAniso = renderer?.capabilities?.getMaxAnisotropy?.() || 4;
 
@@ -56,7 +56,7 @@ export function createTextures(T, renderer) {
         }
       }
     }
-    return finishTex(c, 36, 36, true);
+    return finishTex(c, 72, 72, true);
   })();
 
   // 2. Asphalt Road
@@ -73,7 +73,7 @@ export function createTextures(T, renderer) {
         ctx.fillRect(x, y, 2, 2);
       }
     }
-    return finishTex(c, 4, 24, false);
+    return finishTex(c, 4, 32, false);
   })();
 
   // 3. Cobblestone / Sidewalk Plaza
@@ -96,14 +96,14 @@ export function createTextures(T, renderer) {
         ctx.fillRect(px + 2, y + tile - 5, tile - 4, 3);
       }
     }
-    return finishTex(c, 8, 8, true);
+    return finishTex(c, 10, 10, true);
   })();
 
   // 4. Brick Wall
   const brick = (() => {
     const [c, ctx] = makeCanvas(128);
     const rng = seeded(404);
-    ctx.fillStyle = '#c8bfb3'; // mortar
+    ctx.fillStyle = '#c8bfb3';
     ctx.fillRect(0, 0, 128, 128);
     const bw = 32;
     const bh = 16;
@@ -120,7 +120,7 @@ export function createTextures(T, renderer) {
     return finishTex(c, 2, 2, true);
   })();
 
-  // 5. Wood Planks (Minecraft style planks for houses & interiors)
+  // 5. Wood Planks
   const woodPlanks = (() => {
     const [c, ctx] = makeCanvas(128);
     const rng = seeded(505);
@@ -161,7 +161,7 @@ export function createTextures(T, renderer) {
     return finishTex(c, 2, 2, true);
   })();
 
-  // 7. Interior Marble / Ceramic Tile
+  // 7. Interior Marble Tile
   const marbleTile = (() => {
     const [c, ctx] = makeCanvas(128);
     const rng = seeded(707);
@@ -212,7 +212,7 @@ export function createTextures(T, renderer) {
     return finishTex(c, 1, 2, true);
   })();
 
-  // 10. Shop / Building Facade Plaster
+  // 10. Building Plaster
   const plaster = (() => {
     const [c, ctx] = makeCanvas(64);
     const rng = seeded(1010);
@@ -226,7 +226,69 @@ export function createTextures(T, renderer) {
     return finishTex(c, 2, 2, true);
   })();
 
-  // 11. Procedural Studio/Sky Environment Map via PMREMGenerator
+  // 11. Race Track Asphalt + Red/White FIA Kerbs
+  const raceTrack = (() => {
+    const [c, ctx] = makeCanvas(128);
+    const rng = seeded(1111);
+    ctx.fillStyle = '#2b3036';
+    ctx.fillRect(0, 0, 128, 128);
+    for (let y = 0; y < 128; y += 2) {
+      for (let x = 14; x < 114; x += 2) {
+        const d = Math.floor((rng() - 0.5) * 14);
+        const v = 46 + d;
+        ctx.fillStyle = `rgb(${v},${v + 3},${v + 7})`;
+        ctx.fillRect(x, y, 2, 2);
+      }
+    }
+    // Red & white kerbs on edges
+    for (let y = 0; y < 128; y += 32) {
+      const isRed = (y / 32) % 2 === 0;
+      ctx.fillStyle = isRed ? '#dc2626' : '#f8fafc';
+      ctx.fillRect(0, y, 12, 32);
+      ctx.fillRect(116, y, 12, 32);
+    }
+    // Dashed center racing line
+    ctx.fillStyle = 'rgba(248,250,252,0.45)';
+    ctx.fillRect(62, 8, 4, 40);
+    ctx.fillRect(62, 72, 4, 40);
+    return finishTex(c, 1, 46, false);
+  })();
+
+  // 12. Stadium Pitch Turf with Stripes & Crisp Lines
+  const pitchTurf = (() => {
+    const [c, ctx] = makeCanvas(256);
+    for (let i = 0; i < 8; i++) {
+      ctx.fillStyle = i % 2 === 0 ? '#2e8b47' : '#26783c';
+      ctx.fillRect(i * 32, 0, 32, 256);
+    }
+    ctx.strokeStyle = 'rgba(255,255,255,0.92)';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(8, 8, 240, 240);
+    ctx.beginPath();
+    ctx.moveTo(128, 8);
+    ctx.lineTo(128, 248);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(128, 128, 30, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.strokeRect(8, 72, 34, 112);
+    ctx.strokeRect(214, 72, 34, 112);
+    return finishTex(c, 1, 1, false);
+  })();
+
+  // 13. Checkered Start/Finish Line
+  const checkered = (() => {
+    const [c, ctx] = makeCanvas(64);
+    for (let y = 0; y < 64; y += 16) {
+      for (let x = 0; x < 64; x += 16) {
+        ctx.fillStyle = ((x / 16 + y / 16) % 2 === 0) ? '#ffffff' : '#111827';
+        ctx.fillRect(x, y, 16, 16);
+      }
+    }
+    return finishTex(c, 4, 1, true);
+  })();
+
+  // 14. Procedural Studio/Sky Environment Map via PMREMGenerator
   let envMap = null;
   if (T.PMREMGenerator) {
     const pmrem = new T.PMREMGenerator(renderer);
@@ -279,6 +341,9 @@ export function createTextures(T, renderer) {
     leaves,
     bark,
     plaster,
+    raceTrack,
+    pitchTurf,
+    checkered,
     envMap,
   };
 }

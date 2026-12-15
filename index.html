@@ -1,144 +1,288 @@
 <!doctype html>
-<html lang="az">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
-  <meta name="theme-color" content="#0f1f2c">
-  <meta name="description" content="Virtual Life 3D — Açıq dünya şəhər simulyatoru: taksi sür, Drive-Thru sifariş et, paltar dükanında geyin, ev interyerlərini kəşf et.">
-  <meta property="og:title" content="Virtual Life 3D">
-  <meta property="og:description" content="Açıq dünya 3D şəhər oyunu: maşınlar, taksi, Baku Burger Drive-Thru, paltar dükanı, market və gecə-gündüz dövrü.">
+  <meta name="theme-color" content="#0b111a">
+  <meta name="description" content="Novaterra 3D — Open-world city life, Nurburg Apex Ring racing, 5v5 football stadium, driveable mountains, robots, and interiors.">
+  <meta property="og:title" content="Novaterra Open World 3D">
+  <meta property="og:description" content="Explore Novaterra Downtown, Emerald Harbor, Timberpeak Alps, Nurburg Apex Ring, and Apex Arena 5v5.">
   <link rel="manifest" href="./manifest.json">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="./style.css">
-  <title>Virtual Life 3D</title>
+  <title>Novaterra Open World 3D</title>
 </head>
 <body>
   <div id="loading">
     <div class="load-box">
-      <b>VIRTUAL LIFE 3D</b>
-      <p>Şəhər, avtomobillər və interyerlər hazırlanır…</p>
+      <b>Loading Novaterra World</b>
+      <p>Preparing districts, circuits, stadium, and interiors…</p>
     </div>
   </div>
   <div id="fade"></div>
 
   <main id="ui">
+    <!-- Top Bar: Left Wallet + District/Clock (NO Title), Right Missions + Settings -->
     <div class="hud-top">
       <div class="hud-left">
-        <header>
-          <span class="brand">VIRTUAL LIFE 3D</span>
-          <strong class="money-val"><span id="money">350</span> AZN</strong>
-        </header>
-        <section class="stats">
-          <div class="stat">
-            <div class="stat-head"><span>Enerji</span><b id="energy-v">85</b></div>
-            <i><em id="energy"></em></i>
-          </div>
-          <div class="stat">
-            <div class="stat-head"><span>Əhval</span><b id="mood-v">80</b></div>
-            <i><em id="mood"></em></i>
-          </div>
-          <div class="stat">
-            <div class="stat-head"><span>Aclıq</span><b id="hunger-v">75</b></div>
-            <i><em id="hunger"></em></i>
-          </div>
-        </section>
-        <div class="place">
-          <span id="place">Mərkəzi Meydan</span>
+        <div class="top-chip">
+          <strong class="money-val">$<span id="money">350</span></strong>
+          <span class="sep">/</span>
+          <span id="place" class="place-txt">Novaterra Downtown</span>
           <span class="sep">·</span>
-          <span id="period">Gündüz</span>
+          <span id="period">Day</span>
           <span id="time">09:15</span>
         </div>
-        <div id="taxi-status" class="taxi-status hidden">Taksi: Sərnişin axtarılır</div>
+        <div id="taxi-status" class="banner-chip hidden">Metro Cab: Searching passenger</div>
+        <div id="race-hud" class="banner-chip race-chip hidden">Lap 1/2 · Pos 1/4 · 00:00.0</div>
+        <div id="match-hud" class="banner-chip match-chip hidden">Apex Arena 5v5 · Blue 0 - 0 Red (First to 3)</div>
       </div>
 
       <div class="hud-right">
-        <div class="quick-bar">
-          <button type="button" id="btn-time" class="tool-btn" title="Vaxtı irəli çək (T)">Vaxt +4s</button>
-          <button type="button" id="btn-cam" class="tool-btn" title="Kamera bucağı (C)">Kamera</button>
-          <button type="button" id="btn-audio" class="tool-btn" title="Səsi aç/bağla (M)">Səs: Açıq</button>
-          <button type="button" id="btn-hud" class="tool-btn" title="İnterfeysi gizlət (H)">Gizlət</button>
-        </div>
-        <aside id="quest-box">
-          <small>Aktiv Tapşırıq</small>
-          <b id="quest">Şəhər sakini ilə tanış ol</b>
-          <i><em id="progress"></em></i>
-        </aside>
+        <button type="button" id="btn-missions" class="app-btn" title="Open Missions (M)">Missions (M)</button>
+        <button type="button" id="btn-settings" class="app-btn primary-chip" title="Open Settings & Controls Guide (Esc)">Settings</button>
       </div>
     </div>
 
-    <!-- Middle-Right Live City Minimap -->
-    <div id="minimap-wrap" class="minimap-wrap">
-      <div class="minimap-head">
-        <span>Xəritə</span>
-        <small id="map-coords">0, 0</small>
+    <!-- Right-Middle Stack: Live City Map + Vitals Below Map (+ Drive Telemetry) -->
+    <aside class="right-rail" id="right-rail">
+      <div class="rail-card">
+        <div class="minimap-head">
+          <span>City Map</span>
+          <small id="map-coords">0, 0</small>
+        </div>
+        <canvas id="minimap" width="172" height="172"></canvas>
       </div>
-      <canvas id="minimap" width="160" height="160"></canvas>
-    </div>
+
+      <section class="rail-card vitals-card">
+        <div class="stat">
+          <div class="stat-head"><span>Energy</span><b id="energy-v">90</b></div>
+          <i><em id="energy"></em></i>
+        </div>
+        <div class="stat">
+          <div class="stat-head"><span>Mood</span><b id="mood-v">85</b></div>
+          <i><em id="mood"></em></i>
+        </div>
+        <div class="stat">
+          <div class="stat-head"><span>Hunger</span><b id="hunger-v">85</b></div>
+          <i><em id="hunger"></em></i>
+        </div>
+      </section>
+
+      <div id="drive-hud" class="rail-card drive-card hidden">
+        <div class="speed-box">
+          <span id="speed-val">0</span>
+          <small>KM/H</small>
+        </div>
+        <div class="mini-bars">
+          <div class="mini-row">
+            <div class="mini-label"><span>Nitro</span><span id="nitro-pct">100%</span></div>
+            <i><em id="nitro-bar" class="bar-cyan"></em></i>
+          </div>
+          <div class="mini-row">
+            <div class="mini-label"><span>Fuel</span><span id="fuel-pct">100%</span></div>
+            <i><em id="fuel-bar" class="bar-green"></em></i>
+          </div>
+          <div class="mini-row">
+            <div class="mini-label"><span>Health</span><span id="car-hp-pct">100%</span></div>
+            <i><em id="car-hp-bar" class="bar-amber"></em></i>
+          </div>
+        </div>
+      </div>
+    </aside>
 
     <div id="toast"></div>
     <div id="near"></div>
 
-    <!-- Drive-Thru Order Menu (Baku Burger — no exiting car!) -->
+    <!-- ByteBurger Drive-Thru Dock (Order from inside Car) -->
     <div id="drivethru-panel" class="modal-dock hidden">
       <div class="modal-head">
-        <b>Baku Burger · Drive-Thru</b>
-        <span>Maşından düşmədən sifariş ver</span>
+        <b>ByteBurger · Drive-Thru Window</b>
+        <span>Order without leaving your vehicle</span>
       </div>
       <div class="modal-actions">
-        <button type="button" class="choice-btn" data-dt="burger">Burger + Kola · 16 AZN (Aclıq +42)</button>
-        <button type="button" class="choice-btn" data-dt="combo">Böyük Kombo · 24 AZN (Aclıq +65, Enerji +15)</button>
-        <button type="button" class="choice-btn" data-dt="drink">Buzlu İçki · 8 AZN (Enerji +18, Əhval +12)</button>
+        <button type="button" class="choice-btn" data-dt="burger">Double Smash Burger · $16 (Hunger +45)</button>
+        <button type="button" class="choice-btn" data-dt="combo">Hyper Meal Combo · $24 (Hunger +65, Energy +15)</button>
+        <button type="button" class="choice-btn" data-dt="drink">Iced Espresso Shake · $8 (Energy +20, Mood +14)</button>
       </div>
     </div>
 
-    <!-- Clothing Boutique Outfit Selector -->
+    <!-- Aura Boutique Outfit & Avatar Modal -->
     <div id="clothes-panel" class="modal-dock hidden">
       <div class="modal-head">
-        <b>Paltar Dükanı · Geyim Seçimi</b>
-        <button type="button" id="btn-close-clothes" class="close-mini">Bağla</button>
+        <b>Aura Boutique · Wardrobe</b>
+        <button type="button" id="btn-close-clothes" class="close-mini">Close</button>
       </div>
       <div class="modal-actions">
-        <button type="button" class="choice-btn" data-outfit="0">Klassik Mavi (0 AZN)</button>
-        <button type="button" class="choice-btn" data-outfit="1">Qara Kuryer Dəri (30 AZN)</button>
-        <button type="button" class="choice-btn" data-outfit="2">Qızılı VIP Kostyum (55 AZN)</button>
-        <button type="button" class="choice-btn" data-outfit="3">Yaşıl Küçə Stili (25 AZN)</button>
-        <button type="button" class="choice-btn" data-outfit="4">Qırmızı İdman Dəsti (35 AZN)</button>
+        <button type="button" class="choice-btn" data-outfit="0">Classic Cobalt ($0)</button>
+        <button type="button" class="choice-btn" data-outfit="1">Midnight Leather ($30)</button>
+        <button type="button" class="choice-btn" data-outfit="2">Amber Executive ($55)</button>
+        <button type="button" class="choice-btn" data-outfit="3">Emerald Streetwear ($25)</button>
+        <button type="button" class="choice-btn" data-outfit="4">Crimson Racing Suit ($35)</button>
       </div>
     </div>
 
-    <div id="drive-hud" class="drive-hud hidden">
-      <div class="speed-box">
-        <span id="speed-val">0</span>
-        <small>KM/S</small>
+    <!-- Starlight Cinema Dock -->
+    <div id="cinema-panel" class="modal-dock hidden">
+      <div class="modal-head">
+        <b>Starlight Cinema · Box Office</b>
+        <button type="button" id="btn-close-cinema" class="close-mini">Close</button>
       </div>
-      <div class="nitro-wrap">
-        <div class="nitro-label"><span>Nitro</span><span id="nitro-pct">100%</span></div>
-        <i><em id="nitro-bar"></em></i>
+      <div class="modal-actions">
+        <button type="button" class="choice-btn" data-cinema="movie">Watch Sci-Fi Blockbuster · $15 (Mood +42)</button>
+        <button type="button" class="choice-btn" data-cinema="imax">Watch Grand Prix IMAX · $22 (Mood +55, Energy +12)</button>
+        <button type="button" class="choice-btn" data-cinema="popcorn">Caramel Popcorn & Soda · $9 (Hunger +24, Mood +16)</button>
       </div>
     </div>
 
+    <!-- Citizen & Robot Social Interaction Dock -->
+    <div id="npc-panel" class="modal-dock hidden">
+      <div class="modal-head">
+        <b id="npc-title">Citizen</b>
+        <button type="button" id="btn-close-npc" class="close-mini">Close</button>
+      </div>
+      <p id="npc-quote" class="npc-quote">Hello! Lovely day in Novaterra.</p>
+      <div class="modal-actions">
+        <button type="button" class="choice-btn" data-social="chat">Friendly Chat (Mood +15)</button>
+        <button type="button" class="choice-btn" data-social="gig">Offer Quick Help (+$20)</button>
+        <button type="button" class="choice-btn" data-social="tip">Ask Local Directions (Mood +8)</button>
+      </div>
+    </div>
+
+    <!-- Missions Hub Modal (Shortcut: M) -->
+    <div id="missions-modal" class="app-modal hidden" role="dialog" aria-label="Missions">
+      <div class="modal-card">
+        <div class="modal-title-row">
+          <div>
+            <h2>City Missions & Events</h2>
+            <p id="active-quest-line">Current Story: Meet a citizen or robot</p>
+          </div>
+          <button type="button" id="btn-close-missions" class="close-mini">Close (M)</button>
+        </div>
+        <div class="mission-grid">
+          <div class="mission-item">
+            <div>
+              <b>Metro Cab Dispatch</b>
+              <span>Drive Metro Cab #07, pick up passengers and drop them off across districts (+$50–120).</span>
+            </div>
+            <button type="button" class="app-btn small-btn" data-mission-go="taxi">Track Cab</button>
+          </div>
+          <div class="mission-item">
+            <div>
+              <b>Nurburg Apex Ring GP</b>
+              <span>2-Lap race against 3 rival hypercars on the West circuit (+$220 1st Place).</span>
+            </div>
+            <button type="button" class="app-btn small-btn" data-mission-go="race">Go to Grid</button>
+          </div>
+          <div class="mission-item">
+            <div>
+              <b>Apex Arena 5v5 Football</b>
+              <span>Join the 5v5 match in South-East Sports Park. First team to 3 goals wins (+$150).</span>
+            </div>
+            <button type="button" class="app-btn small-btn" data-mission-go="stadium">Go to Pitch</button>
+          </div>
+          <div class="mission-item">
+            <div>
+              <b>Timberpeak Summit Climb</b>
+              <span>Drive up the Northern Alpine Switchback Road to the snowy summit overlook.</span>
+            </div>
+            <button type="button" class="app-btn small-btn" data-mission-go="mountain">Set Waypoint</button>
+          </div>
+          <div class="mission-item">
+            <div>
+              <b>Starlight Cinema Night</b>
+              <span>Visit Starlight Cinema in South Novaterra to buy tickets & watch a feature film.</span>
+            </div>
+            <button type="button" class="app-btn small-btn" data-mission-go="cinema">Set Waypoint</button>
+          </div>
+          <div class="mission-item">
+            <div>
+              <b>VoltFuel & MechBot Service</b>
+              <span>Refuel your vehicle at VoltFuel or repair crash damage with MechBot mechanics.</span>
+            </div>
+            <button type="button" class="app-btn small-btn" data-mission-go="service">Set Waypoint</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Settings & Controls Guide Modal (Top-Right Settings Button / Esc) -->
+    <div id="settings-modal" class="app-modal hidden" role="dialog" aria-label="Settings">
+      <div class="modal-card">
+        <div class="modal-title-row">
+          <div>
+            <h2>Settings & Controls Guide</h2>
+            <p>Customize avatar, rendering distance, audio, and view controls</p>
+          </div>
+          <button type="button" id="btn-close-settings" class="close-mini">Close (Esc)</button>
+        </div>
+
+        <div class="settings-section">
+          <h3>Avatar & World Preferences</h3>
+          <div class="settings-row">
+            <span>Avatar Gender</span>
+            <div class="seg-group">
+              <button type="button" class="seg-btn" id="gen-male" data-gender="male">Male</button>
+              <button type="button" class="seg-btn" id="gen-female" data-gender="female">Female</button>
+            </div>
+          </div>
+          <div class="settings-row">
+            <span>Render Distance (Zone Culling)</span>
+            <div class="seg-group">
+              <button type="button" class="seg-btn" data-render="115">Compact</button>
+              <button type="button" class="seg-btn" data-render="165">Wide</button>
+              <button type="button" class="seg-btn" data-render="240">Ultra</button>
+            </div>
+          </div>
+          <div class="settings-row">
+            <span>Quick Actions</span>
+            <div class="seg-group">
+              <button type="button" id="btn-time" class="seg-btn">Time +4h (T)</button>
+              <button type="button" id="btn-cam" class="seg-btn">Camera (C)</button>
+              <button type="button" id="btn-audio" class="seg-btn">Sound: On</button>
+              <button type="button" id="btn-hud" class="seg-btn">Hide HUD (H)</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="settings-section">
+          <h3>Controls Guide</h3>
+          <div class="guide-grid">
+            <div><b>WASD / Arrows / Joystick</b><span>Walk, Steer & Drive</span></div>
+            <div><b>E / F</b><span>Interact, Enter/Exit Car, Refuel, Repair</span></div>
+            <div><b>Space</b><span>Handbrake Drift (Car) · Shoot Ball (Football)</span></div>
+            <div><b>Left Shift</b><span>Sprint (On Foot) · Nitro Boost (Car)</span></div>
+            <div><b>M</b><span>Open / Close Missions List</span></div>
+            <div><b>C / T / H</b><span>Camera Angle · Time +4h · Horn / Hide HUD</span></div>
+            <div><b>Mouse / Touch Drag</b><span>Orbit Camera View</span></div>
+            <div><b>Esc</b><span>Open / Close Settings</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Bottom Controls Dock (Clean — No hint bar clutter!) -->
     <div class="controls" id="controls-dock">
       <div id="joy">
         <div class="joy-ring"></div>
         <div id="stick"></div>
       </div>
 
-      <div id="hint" class="hint">WASD: Hərəkət · E: Qarşılıqlı əlaqə · Shift: Nitro · Space: Drift · H: Siqnal</div>
-
       <div class="action-cluster">
         <div id="car-btns" class="car-btns hidden">
-          <button type="button" id="btn-horn" class="sub-btn">Siqnal (H)</button>
+          <button type="button" id="btn-horn" class="sub-btn">Horn (H)</button>
           <button type="button" id="btn-drift" class="sub-btn">Drift (Space)</button>
           <button type="button" id="btn-nitro" class="sub-btn nitro-btn">Nitro (Shift)</button>
         </div>
-        <button type="button" id="action" class="main-btn">Qarşılıqlı əlaqə (E)</button>
+        <button type="button" id="btn-kick" class="sub-btn nitro-btn hidden">Shoot Ball (Space)</button>
+        <button type="button" id="action" class="main-btn">Interact (E)</button>
       </div>
     </div>
   </main>
 
-  <button type="button" id="hud-restore" class="hud-restore hidden">Göstər (H)</button>
+  <button type="button" id="hud-restore" class="hud-restore hidden">Show HUD (H)</button>
 
   <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/0.147.0/three.min.js"></script>
   <script type="module" src="./game.js"></script>
