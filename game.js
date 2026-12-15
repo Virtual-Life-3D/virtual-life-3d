@@ -1,81 +1,47 @@
-(function(){
-  const loading=document.getElementById('loading');
-  const message=document.getElementById('message');
-  const isMobile=('ontouchstart' in window)||navigator.maxTouchPoints>0;
-  if(!window.THREE){loading.textContent='3D kitabxanası yüklənmədi. İnternet bağlantısını yoxla.';return;}
-  const scene=new THREE.Scene();
-  scene.background=new THREE.Color(0x9bc8d4);
-  scene.fog=new THREE.Fog(0x9bc8d4,24,65);
-  const camera=new THREE.PerspectiveCamera(60,innerWidth/innerHeight,.1,100);
-  const renderer=new THREE.WebGLRenderer({antialias:false,powerPreference:'low-power'});
-  renderer.setPixelRatio(Math.min(devicePixelRatio||1,1.25));
-  renderer.setSize(innerWidth,innerHeight);
-  renderer.shadowMap.enabled=false;
-  document.body.insertBefore(renderer.domElement,document.getElementById('game'));
-  scene.add(new THREE.HemisphereLight(0xffffff,0x71836d,2));
-  const sun=new THREE.DirectionalLight(0xffffff,1.15);sun.position.set(-8,15,8);scene.add(sun);
-  const mat=(color)=>new THREE.MeshLambertMaterial({color});
-  function box(w,h,d,color,x,y,z){const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),mat(color));m.position.set(x,y,z);scene.add(m);return m;}
-  const ground=new THREE.Mesh(new THREE.PlaneGeometry(100,100),mat(0x75a66a));ground.rotation.x=-Math.PI/2;ground.position.y=-.06;scene.add(ground);
-  // Roads and pavements
-  box(8,.08,48,0x777d80,0,.01,0);box(12,.1,8,0x9a9b91,0,.02,-8);
-  for(let z=-22;z<24;z+=5)box(.12,.025,2.2,0xf2e6b5,0,.07,z);
-  // Trees
-  function tree(x,z){const trunk=new THREE.Mesh(new THREE.CylinderGeometry(.12,.18,1.25,5),mat(0x76513a));trunk.position.set(x,.62,z);scene.add(trunk);const crown=new THREE.Mesh(new THREE.IcosahedronGeometry(.85,1),mat(0x397b4c));crown.position.set(x,1.75,z);scene.add(crown);}
-  [[-6,-5],[-6,2],[-6,11],[6,-5],[6,4],[6,13],[-10,16],[10,-15]].forEach(p=>tree(p[0],p[1]));
-  // Main house
-  box(6,3.5,5,0xe7d6b9,-5,1.75,-9);
-  const roof=new THREE.Mesh(new THREE.ConeGeometry(4.5,2.4,4),mat(0x8d5145));roof.rotation.y=Math.PI/4;roof.position.set(-5,4.65,-9);scene.add(roof);
-  box(1.1,2,.12,0x684b38,-5,1,-6.43);
-  box(1.05,1,.12,0x9fd1df,-7,2,-6.43);box(1.05,1,.12,0x9fd1df,-3,2,-6.43);
-  // Small shop
-  box(4,2.8,3.5,0xd6b46f,5,1.4,-13);box(4.3,.35,3.8,0x4d6c82,5,2.95,-13);
-  box(1.2,1.5,.12,0x8bc3cf,5,1,-11.2);
-  // Park bench
-  box(1.8,.16,.5,0x865c3c,2,.65,5);box(1.8,.65,.15,0x865c3c,2,1,5.2);
-  // Player, stylized human proportions
-  const player=new THREE.Group();scene.add(player);
-  const skin=mat(0xe2ad86),shirt=mat(0x426d91),pants=mat(0x303d50),hair=mat(0x49352b),shoe=mat(0x292d32);
-  function part(geo,material,x,y,z){const m=new THREE.Mesh(geo,material);m.position.set(x,y,z);player.add(m);return m;}
-  const torso=part(new THREE.CylinderGeometry(.27,.34,.78,7),shirt,0,1.22,0);
-  part(new THREE.SphereGeometry(.25,8,7),skin,0,1.83,0);
-  part(new THREE.SphereGeometry(.255,8,6,0,Math.PI*2,0,Math.PI/2),hair,0,1.96,0);
-  const armL=part(new THREE.CylinderGeometry(.09,.11,.65,6),skin,-.39,1.25,0);
-  const armR=part(new THREE.CylinderGeometry(.09,.11,.65,6),skin,.39,1.25,0);
-  const legL=part(new THREE.CylinderGeometry(.12,.14,.62,6),pants,-.16,.48,0);
-  const legR=part(new THREE.CylinderGeometry(.12,.14,.62,6),pants,.16,.48,0);
-  part(new THREE.BoxGeometry(.22,.12,.38),shoe,-.16,.12,.06);part(new THREE.BoxGeometry(.22,.12,.38),shoe,.16,.12,.06);
-  player.position.set(0,0,4);
-  let energy=82,mood=78,hunger=72,money=250,inside=false;
-  let joy={x:0,y:0},keys={},yaw=0,camYaw=0,camPitch=.22;
-  const cameraTarget=new THREE.Vector3();
-  function say(t){message.textContent=t;message.style.display='block';clearTimeout(say.timer);say.timer=setTimeout(()=>message.style.display='none',3000);}
-  function updateHud(){document.getElementById('energy').style.width=energy+'%';document.getElementById('mood').style.width=mood+'%';document.getElementById('hunger').style.width=hunger+'%';document.getElementById('money').textContent=money;}
-  function act(){if(player.position.distanceTo(new THREE.Vector3(-5,0,-6.2))<3.2){energy=Math.min(100,energy+18);say('Evdə dincəldin. Enerji +18!');}else if(player.position.distanceTo(new THREE.Vector3(5,0,-11))<3){if(money>=15){money-=15;hunger=Math.min(100,hunger+25);say('Mağazadan yemək aldın. Aclıq azaldı!');}else say('Yemək almaq üçün pulun çatmır.');}else{mood=Math.min(100,mood+5);say('Bir az gəzinti əhvalını yaxşılaşdırdı!');}updateHud();}
-  document.getElementById('action').addEventListener('click',act);
-  window.addEventListener('keydown',e=>{keys[e.key.toLowerCase()]=true;if(e.key.toLowerCase()==='e')act();});
-  window.addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);
-  const joyEl=document.getElementById('joystick'),stick=document.getElementById('stick');let joyPointer=null;
-  joyEl.addEventListener('pointerdown',e=>{joyPointer=e.pointerId;joyEl.setPointerCapture(joyPointer);moveJoy(e);});
-  joyEl.addEventListener('pointermove',e=>{if(e.pointerId===joyPointer)moveJoy(e);});
-  function moveJoy(e){const r=joyEl.getBoundingClientRect(),cx=r.left+r.width/2,cy=r.top+r.height/2;let dx=e.clientX-cx,dy=e.clientY-cy;const len=Math.hypot(dx,dy),max=34;if(len>max){dx=dx/len*max;dy=dy/len*max;}joy.x=dx/max;joy.y=dy/max;stick.style.transform=`translate(${dx}px,${dy}px)`;}
-  function resetJoy(){joyPointer=null;joy.x=joy.y=0;stick.style.transform='translate(0,0)';}
-  joyEl.addEventListener('pointerup',resetJoy);joyEl.addEventListener('pointercancel',resetJoy);
-  // Drag to rotate camera
-  let drag=null;renderer.domElement.addEventListener('pointerdown',e=>{if(e.clientY>innerHeight*.32)drag={x:e.clientX,y:e.clientY};});
-  window.addEventListener('pointermove',e=>{if(drag){camYaw-=(e.clientX-drag.x)*.006;camPitch=Math.max(-.05,Math.min(.65,camPitch+(e.clientY-drag.y)*.003));drag={x:e.clientX,y:e.clientY};}});
-  window.addEventListener('pointerup',()=>drag=null);
-  const clock=new THREE.Clock();let walkTime=0,lastNeed=0;
-  function animate(){requestAnimationFrame(animate);const dt=Math.min(clock.getDelta(),.04);
-    let forward=(keys.w||keys.arrowup?1:0)-(keys.s||keys.arrowdown?1:0)-joy.y;
-    let side=(keys.d||keys.arrowright?1:0)-(keys.a||keys.arrowleft?1:0)+joy.x;
-    const len=Math.hypot(forward,side);if(len>.01){forward/=Math.max(1,len);side/=Math.max(1,len);const angle=camYaw;const dx=side*Math.cos(angle)+forward*Math.sin(angle);const dz=side*Math.sin(angle)-forward*Math.cos(angle);player.position.x+=dx*3.1*dt;player.position.z+=dz*3.1*dt;player.position.x=Math.max(-10,Math.min(10,player.position.x));player.position.z=Math.max(-22,Math.min(22,player.position.z));yaw=Math.atan2(dx,dz);player.rotation.y=yaw;walkTime+=dt*9;legL.rotation.x=Math.sin(walkTime)*.55;legR.rotation.x=-Math.sin(walkTime)*.55;armL.rotation.x=-Math.sin(walkTime)*.35;armR.rotation.x=Math.sin(walkTime)*.35;}else{legL.rotation.x=legR.rotation.x=armL.rotation.x=armR.rotation.x=0;}
-    lastNeed+=dt;if(lastNeed>18){lastNeed=0;hunger=Math.max(0,hunger-1);energy=Math.max(0,energy-1);updateHud();}
-    const target=new THREE.Vector3(player.position.x,1.2,player.position.z);const dist=7;camera.position.set(target.x+Math.sin(camYaw)*dist,target.y+3.2+camPitch*4,target.z+Math.cos(camYaw)*dist);camera.lookAt(target);
-    renderer.render(scene,camera);
-  }
-  updateHud();camera.position.set(0,5,11);camera.lookAt(0,1,4);loading.style.display='none';document.getElementById('hint').textContent=isMobile?'Joystick ilə hərəkət et · Kameranı sürüşdür':'WASD / ox düymələri · E: hərəkətə uyğun fəaliyyət';
-  animate();
-  window.addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight);});
-  if('serviceWorker' in navigator && location.protocol.startsWith('http'))navigator.serviceWorker.register('./sw.js').catch(()=>{});
+(()=>{'use strict';
+const $=id=>document.getElementById(id),loading=$('loading'),toast=$('toast');
+if(!window.THREE){$('loading').innerHTML='<b>Three.js yüklənmədi. İnternet bağlantısını yoxla.</b>';return}
+const T=THREE,scene=new T.Scene();scene.background=new T.Color(0x9bcbd4);scene.fog=new T.Fog(0x9bcbd4,34,90);
+const camera=new T.PerspectiveCamera(57,innerWidth/innerHeight,.1,140);
+const renderer=new T.WebGLRenderer({antialias:false,powerPreference:'low-power'});renderer.setPixelRatio(Math.min(devicePixelRatio||1,1));renderer.setSize(innerWidth,innerHeight);renderer.outputEncoding=T.sRGBEncoding;renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=1;document.body.insertBefore(renderer.domElement,loading);
+scene.add(new T.HemisphereLight(0xe4f5ff,0x71805c,1.05));const sun=new T.DirectionalLight(0xffefcf,.75);sun.position.set(-12,20,10);scene.add(sun);
+const M=c=>new T.MeshLambertMaterial({color:c}),m={grass:M(0x75a86b),grass2:M(0x83b777),road:M(0x777e80),path:M(0xd5c7a5),wood:M(0x805b3d),leaf:M(0x428453),leaf2:M(0x5a9a5c),water:M(0x56b6c4),glass:M(0x8ccbd4),gold:M(0xe7b967),dark:M(0x35434a)};
+function mesh(g,ma,x,y,z,p=scene){let o=new T.Mesh(g,ma);o.position.set(x,y,z);p.add(o);return o}function box(w,h,d,ma,x,y,z,p=scene){return mesh(new T.BoxGeometry(w,h,d),ma,x,y,z,p)}function cyl(a,b,h,ma,x,y,z,p=scene,n=7){return mesh(new T.CylinderGeometry(a,b,h,n),ma,x,y,z,p)}function ball(r,ma,x,y,z,p=scene){return mesh(new T.IcosahedronGeometry(r,1),ma,x,y,z,p)}
+mesh(new T.PlaneGeometry(120,120),m.grass,0,-.12,0).rotation.x=-Math.PI/2;
+box(9,.045,62,m.road,0,-.04,0);box(62,.045,8,m.road,0,-.035,-13);box(62,.06,2.2,m.path,0,-.015,4);box(13,.08,12,m.path,0,-.02,4);
+for(let z=-28;z<30;z+=5)box(.12,.025,2,m.gold,0,.005,z);
+for(let x=-28;x<30;x+=5)box(2,.025,.12,m.gold,x,.005,-13);
+function tree(x,z,s=1){let g=new T.Group();scene.add(g);g.position.set(x,0,z);g.scale.setScalar(s);cyl(.16,.22,1.35,m.wood,0,.67,0,g,6);ball(.85,m.leaf,0,1.75,0,g);ball(.48,m.leaf2,-.38,1.9,.12,g);ball(.42,m.leaf2,.35,2.05,-.1,g)}
+[[-8,-6,1],[-9,3,.9],[9,5,1],[10,-5,1],[-13,-19,1],[14,-21,1],[18,6,.9],[-18,12,1],[19,17,1],[-15,22,.9],[4,19,.9]].forEach(a=>tree(...a));
+function house(x,z,wall,roof=0x9a5949,s=1){let g=new T.Group();scene.add(g);g.position.set(x,0,z);g.scale.setScalar(s);box(5,3.2,4,M(wall),0,1.6,0,g);let r=mesh(new T.ConeGeometry(3.9,2.25,4),M(roof),0,4.25,0,g);r.rotation.y=Math.PI/4;box(1,1.8,.16,m.wood,0,.9,2.08,g);for(let x of [-1.65,1.65])box(.95,.9,.12,m.glass,x,2,2.08,g);box(5.3,.15,.18,M(0xf1e7d3),0,3.18,2.04,g)}
+house(-12,-12,0xe9d6b8);house(13,-17,0xe7cda5,0x526c7d,.9);house(-17,12,0xd9e5dc,0x9a5949,.82);
+function shop(x,z,wall,awning){box(6,3.3,4,M(wall),x,1.65,z);box(6.4,.35,4.3,M(awning),x,3.35,z);box(2.2,1.55,.15,m.glass,x,1.45,z+2.08);box(1.05,2,.16,m.wood,x-2.1,1,z+2.08);box(3.2,.18,.8,m.gold,x,2.55,z+2.35)}
+shop(12,-5,0xe7d3ad,0x527a86);shop(-13,17,0xe8d8c4,0xb66c54);
+mesh(new T.CircleGeometry(4,18),m.water,15,0,12).rotation.x=-Math.PI/2;let rim=mesh(new T.RingGeometry(3.9,4.25,18),m.path,15,.015,12);rim.rotation.x=-Math.PI/2;
+for(let i=0;i<5;i++){box(1.7,.16,.48,m.wood,3+i*1.2,.62,8);box(1.7,.55,.14,m.wood,3+i*1.2,1,8.18)}
+for(let [x,z] of [[-5,-3],[5,-3],[-5,14],[5,14],[18,-10],[-19,-4]]){cyl(.07,.1,2.8,m.dark,x,1.4,z,scene,6);ball(.22,m.gold,x,2.25,z)}
+function person(shirtColor,skinColor=0xe2ad86,hairColor=0x49352b){let g=new T.Group(),shirt=M(shirtColor),skin=M(skinColor),hair=M(hairColor),pants=M(0x34465c),shoe=M(0x30353b);mesh(new T.CapsuleGeometry(.28,.55,3,6),shirt,0,1.22,0,g);cyl(.09,.1,.18,skin,0,1.66,0,g,6);ball(.245,skin,0,1.91,0,g);ball(.252,hair,0,2.04,-.025,g);box(.43,.13,.38,hair,0,1.99,.07,g);ball(.025,m.dark,-.085,1.93,.218,g);ball(.025,m.dark,.085,1.93,.218,g);let al=cyl(.095,.11,.62,skin,-.39,1.22,0,g,6),ar=cyl(.095,.11,.62,skin,.39,1.22,0,g,6),ll=cyl(.12,.13,.65,pants,-.16,.48,0,g,6),lr=cyl(.12,.13,.65,pants,.16,.48,0,g,6);box(.23,.13,.38,shoe,-.16,.12,.06,g);box(.23,.13,.38,shoe,.16,.12,.06,g);return{group:g,al,ar,ll,lr}}
+let avatar=person(0x4aa6c6);scene.add(avatar.group);avatar.group.position.set(0,0,7);
+let npcs=[];[[-3,1],[7,15],[17,2]].forEach((p,i)=>{let n=person([0xb96d55,0x6b8e69,0x8971ad][i]);n.group.position.set(...p.slice(0,1),0,p[1]);n.group.rotation.y=Math.PI+i*.8;scene.add(n.group);npcs.push({p:new T.Vector3(p[0],0,p[1]),n,phase:i*2})});
+let defaults={energy:82,mood:78,hunger:72,money:250,quest:0},state={...defaults};try{state={...state,...JSON.parse(localStorage.getItem('vl-save-v02')||'{}')}}catch(e){}
+const clamp=v=>Math.max(0,Math.min(100,v));function save(){try{localStorage.setItem('vl-save-v02',JSON.stringify(state))}catch(e){}}
+function hud(){['energy','mood','hunger'].forEach(k=>{$(k+'-v').textContent=Math.round(state[k]);$(k).style.width=state[k]+'%' });$('money').textContent=state.money;$('progress').style.width=state.quest?'100%':'0%';$('quest').textContent=state.quest?'Tapşırıq tamamlandı!':'Şəhər sakini ilə tanış ol'}
+function say(t){toast.textContent=t;toast.classList.add('show');clearTimeout(say.t);say.t=setTimeout(()=>toast.classList.remove('show'),2800)}
+let places=[{name:'Öz evin',x:-12,z:-9,r:4,type:'home'},{name:'Market',x:12,z:-2.5,r:4,type:'shop'},{name:'Kafe',x:-13,z:19,r:4,type:'cafe'},{name:'Park gölməçəsi',x:15,z:12,r:5,type:'park'}],near=null;
+function interact(){if(!near){say('Yaxınlıqda qarşılıqlı əlaqə yoxdur.');return}if(near.type==='home'){state.energy=clamp(state.energy+24);say('Evdə dincəldin. Enerji +24!')}else if(near.type==='shop'){if(state.money>=20){state.money-=20;state.hunger=clamp(state.hunger+28);say('Marketdən yemək aldın. Aclıq +28!')}else say('20 pul lazımdır.')}else if(near.type==='cafe'){if(state.money>=15){state.money-=15;state.mood=clamp(state.mood+22);say('Kafedə vaxt keçirdin. Əhval +22!')}else say('15 pul lazımdır.')}else if(near.type==='park'){state.mood=clamp(state.mood+12);state.energy=clamp(state.energy+5);say('Parkda təmiz hava aldın!')}else{state.mood=clamp(state.mood+12);state.quest=1;say('Yeni dost qazandın! Tapşırıq tamamlandı.')}hud();save()}
+$('action').onclick=interact;let keys={};onkeydown=e=>{let k=e.key.toLowerCase();keys[k]=true;if(k==='e'||k===' ')interact()};onkeyup=e=>keys[e.key.toLowerCase()]=false;
+let joy={x:0,y:0},joyEl=$('joy'),stick=$('stick'),joyId=null;function joyMove(e){let r=joyEl.getBoundingClientRect(),dx=e.clientX-r.left-r.width/2,dy=e.clientY-r.top-r.height/2,l=Math.hypot(dx,dy),max=33;if(l>max){dx=dx/l*max;dy=dy/l*max}joy.x=dx/max;joy.y=dy/max;stick.style.transform=`translate(${dx}px,${dy}px)`}function reset(){joyId=null;joy.x=joy.y=0;stick.style.transform='translate(0,0)'}joyEl.onpointerdown=e=>{joyId=e.pointerId;joyEl.setPointerCapture(joyId);joyMove(e)};joyEl.onpointermove=e=>{if(e.pointerId===joyId)joyMove(e)};joyEl.onpointerup=reset;joyEl.onpointercancel=reset;
+let drag=null,camYaw=0,camPitch=.23;renderer.domElement.onpointerdown=e=>drag={x:e.clientX,y:e.clientY};onpointermove=e=>{if(!drag)return;camYaw-=(e.clientX-drag.x)*.006;camPitch=T.MathUtils.clamp(camPitch+(e.clientY-drag.y)*.003,-.02,.55);drag={x:e.clientX,y:e.clientY}};onpointerup=()=>drag=null;
+let clock=new T.Clock(),elapsed=0,needs=0;
+function loop(){requestAnimationFrame(loop);let dt=Math.min(clock.getDelta(),.04);elapsed+=dt;needs+=dt;let f=(keys.w||keys.arrowup?1:0)-(keys.s||keys.arrowdown?1:0)-joy.y,s=(keys.d||keys.arrowright?1:0)-(keys.a||keys.arrowleft?1:0)+joy.x,len=Math.hypot(f,s),moving=len>.08;if(moving){let fw=f/Math.max(1,len),sd=s/Math.max(1,len),dx=sd*Math.cos(camYaw)+fw*Math.sin(camYaw),dz=sd*Math.sin(camYaw)-fw*Math.cos(camYaw);avatar.group.position.x=T.MathUtils.clamp(avatar.group.position.x+dx*3.4*dt,-27,27);avatar.group.position.z=T.MathUtils.clamp(avatar.group.position.z+dz*3.4*dt,-29,29);avatar.group.rotation.y=Math.atan2(dx,dz)}
+let walk=Math.sin(elapsed*10)*.48;avatar.ll.rotation.x=moving?walk:0;avatar.lr.rotation.x=moving?-walk:0;avatar.al.rotation.x=moving?-walk*.65:0;avatar.ar.rotation.x=moving?walk*.65:0;avatar.group.position.y=moving?Math.abs(Math.sin(elapsed*10))*.035:0;
+npcs.forEach(o=>{o.phase+=dt*.55;o.n.group.position.set(o.p.x+Math.sin(o.phase)*1.25,0,o.p.z+Math.cos(o.phase*.7)*.8)});
+near=null;let best=999;for(let p of places){let d=Math.hypot(avatar.group.position.x-p.x,avatar.group.position.z-p.z);if(d<p.r&&d<best){near=p;best=d}}for(let o of npcs){let d=avatar.group.position.distanceTo(o.n.group.position);if(d<2.7&&d<best){near={type:'npc',name:'Şəhər sakini'};best=d}}
+$('near').classList.toggle('on',!!near);$('near').textContent=near?'E — '+(near.name||'Sakinlə danış'):'';$('place').textContent=near?near.name||'Şəhər sakini':(Math.hypot(avatar.group.position.x,avatar.group.position.z)<8?'Mərkəzi meydan':'Kiçik şəhər');
+if(needs>24){needs=0;state.hunger=clamp(state.hunger-1.5);state.energy=clamp(state.energy-.8);hud();save()}
+let hour=Math.floor((9+elapsed/90)%24),min=Math.floor(((9+elapsed/90)%1)*60);$('time').textContent=(hour>=6&&hour<18?'☀ ':'☾ ')+String(hour).padStart(2,'0')+':'+String(min).padStart(2,'0');
+let target=new T.Vector3(avatar.group.position.x,1.25,avatar.group.position.z),d=8.2;camera.position.set(target.x+Math.sin(camYaw)*d,target.y+3.4+camPitch*4,target.z+Math.cos(camYaw)*d);camera.lookAt(target);renderer.render(scene,camera)}
+hud();$('hint').textContent=('ontouchstart'in window)?'Joystick ilə hərəkət et · Ekranı sürüşdür':'WASD / ox düymələri · E: qarşılıqlı əlaqə';loading.style.display='none';say('Xoş gəlmisən! Şəhər sakini ilə tanış ol.');loop();
+onresize=()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)};
+if('serviceWorker'in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('./sw.js').catch(()=>{});
 })();
