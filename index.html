@@ -1,20 +1,105 @@
 <!doctype html>
-<html lang="az"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"><meta name="theme-color" content="#183447"><link rel="manifest" href="./manifest.json"><link rel="stylesheet" href="./style.css"><title>Virtual Life 3D — Alpha 0.2</title></head>
+<html lang="az">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+  <meta name="theme-color" content="#0f1f2c">
+  <meta name="description" content="Virtual Life 3D — Açıq dünya şəhər simulyatoru: maşın sür, geniş ev interyerlərini kəşf et, gecə-gündüz dövrünü yaşa.">
+  <meta property="og:title" content="Virtual Life 3D">
+  <meta property="og:description" content="Açıq dünya 3D şəhər oyunu: maşınlar, ev interyerləri, təyyarələr və gecə-gündüz dövrü.">
+  <link rel="manifest" href="./manifest.json">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="./style.css">
+  <title>Virtual Life 3D</title>
+</head>
 <body>
-<div id="loading"><div><b>VIRTUAL LIFE 3D</b><p>Şəhər hazırlanır…</p></div></div>
-<main id="ui">
-<header><div><b>VIRTUAL LIFE</b><small>ALPHA 0.2 · MINI CITY</small></div><strong>● <span id="money">250</span></strong></header>
-<section class="stats">
-<div>ENERJİ <b id="energy-v">82</b><i><em id="energy"></em></i></div>
-<div>ƏHVAL <b id="mood-v">78</b><i><em id="mood"></em></i></div>
-<div>ACLİQ <b id="hunger-v">72</b><i><em id="hunger"></em></i></div>
-</section>
-<div class="place"><span id="place">Mərkəzi meydan</span><span id="time">☀ 09:00</span></div>
-<div id="toast"></div><aside><small>BUGÜNKÜ TAPŞIRIQ</small><b id="quest">Şəhər sakini ilə tanış ol</b><i><em id="progress"></em></i></aside>
-<div id="hint" class="hint">WASD / ox düymələri · E: qarşılıqlı əlaqə</div>
-<div id="near"></div>
-<div class="controls"><div id="joy"><div id="stick"></div></div><button id="action">↗ &nbsp; QARŞILIQLI ƏLAQƏ</button></div>
-<footer>Kameranı sürüşdürərək döndər · Virtual Life 3D</footer>
-</main>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/0.147.0/three.min.js"></script><script src="./game.js"></script>
-</body></html>
+  <div id="loading">
+    <div class="load-box">
+      <b>VIRTUAL LIFE 3D</b>
+      <p>Şəhər, avtomobillər və interyerlər hazırlanır…</p>
+    </div>
+  </div>
+  <div id="fade"></div>
+
+  <main id="ui">
+    <div class="hud-top">
+      <div class="hud-left">
+        <header>
+          <span class="brand">VIRTUAL LIFE 3D</span>
+          <strong class="money-val"><span id="money">250</span> AZN</strong>
+        </header>
+        <section class="stats">
+          <div class="stat">
+            <div class="stat-head"><span>Enerji</span><b id="energy-v">82</b></div>
+            <i><em id="energy"></em></i>
+          </div>
+          <div class="stat">
+            <div class="stat-head"><span>Əhval</span><b id="mood-v">78</b></div>
+            <i><em id="mood"></em></i>
+          </div>
+          <div class="stat">
+            <div class="stat-head"><span>Aclıq</span><b id="hunger-v">72</b></div>
+            <i><em id="hunger"></em></i>
+          </div>
+        </section>
+        <div class="place">
+          <span id="place">Mərkəzi Meydan</span>
+          <span class="sep">·</span>
+          <span id="period">Gündüz</span>
+          <span id="time">09:00</span>
+        </div>
+      </div>
+
+      <div class="hud-right">
+        <div class="quick-bar">
+          <button type="button" id="btn-time" class="tool-btn" title="Vaxtı irəli çək (T)">Vaxt +4s</button>
+          <button type="button" id="btn-cam" class="tool-btn" title="Kamera bucağı (C)">Kamera</button>
+          <button type="button" id="btn-audio" class="tool-btn" title="Səsi aç/bağla (M)">Səs: Açıq</button>
+          <button type="button" id="btn-hud" class="tool-btn" title="İnterfeysi gizlət (H)">Gizlət</button>
+        </div>
+        <aside id="quest-box">
+          <small>Aktiv Tapşırıq</small>
+          <b id="quest">Şəhər sakini ilə tanış ol</b>
+          <i><em id="progress"></em></i>
+        </aside>
+      </div>
+    </div>
+
+    <div id="toast"></div>
+    <div id="near"></div>
+
+    <div id="drive-hud" class="drive-hud hidden">
+      <div class="speed-box">
+        <span id="speed-val">0</span>
+        <small>KM/S</small>
+      </div>
+      <div class="nitro-wrap">
+        <div class="nitro-label"><span>Nitro</span><span id="nitro-pct">100%</span></div>
+        <i><em id="nitro-bar"></em></i>
+      </div>
+    </div>
+
+    <div class="controls" id="controls-dock">
+      <div id="joy"><div id="stick"></div></div>
+
+      <div id="hint" class="hint">WASD: Hərəkət · E: Qarşılıqlı əlaqə · Shift: Nitro · Space: Drift · H: Siqnal</div>
+
+      <div class="action-cluster">
+        <div id="car-btns" class="car-btns hidden">
+          <button type="button" id="btn-horn" class="sub-btn">Siqnal (H)</button>
+          <button type="button" id="btn-drift" class="sub-btn">Drift (Space)</button>
+          <button type="button" id="btn-nitro" class="sub-btn nitro-btn">Nitro (Shift)</button>
+        </div>
+        <button type="button" id="action" class="main-btn">Qarşılıqlı əlaqə (E)</button>
+      </div>
+    </div>
+  </main>
+
+  <button type="button" id="hud-restore" class="hud-restore hidden">Göstər (H)</button>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/0.147.0/three.min.js"></script>
+  <script type="module" src="./game.js"></script>
+</body>
+</html>
