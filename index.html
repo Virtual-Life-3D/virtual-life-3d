@@ -4,9 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
   <meta name="theme-color" content="#0f1f2c">
-  <meta name="description" content="Virtual Life 3D — Açıq dünya şəhər simulyatoru: maşın sür, geniş ev interyerlərini kəşf et, gecə-gündüz dövrünü yaşa.">
+  <meta name="description" content="Virtual Life 3D — Açıq dünya şəhər simulyatoru: taksi sür, Drive-Thru sifariş et, paltar dükanında geyin, ev interyerlərini kəşf et.">
   <meta property="og:title" content="Virtual Life 3D">
-  <meta property="og:description" content="Açıq dünya 3D şəhər oyunu: maşınlar, ev interyerləri, təyyarələr və gecə-gündüz dövrü.">
+  <meta property="og:description" content="Açıq dünya 3D şəhər oyunu: maşınlar, taksi, Baku Burger Drive-Thru, paltar dükanı, market və gecə-gündüz dövrü.">
   <link rel="manifest" href="./manifest.json">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -28,19 +28,19 @@
       <div class="hud-left">
         <header>
           <span class="brand">VIRTUAL LIFE 3D</span>
-          <strong class="money-val"><span id="money">250</span> AZN</strong>
+          <strong class="money-val"><span id="money">350</span> AZN</strong>
         </header>
         <section class="stats">
           <div class="stat">
-            <div class="stat-head"><span>Enerji</span><b id="energy-v">82</b></div>
+            <div class="stat-head"><span>Enerji</span><b id="energy-v">85</b></div>
             <i><em id="energy"></em></i>
           </div>
           <div class="stat">
-            <div class="stat-head"><span>Əhval</span><b id="mood-v">78</b></div>
+            <div class="stat-head"><span>Əhval</span><b id="mood-v">80</b></div>
             <i><em id="mood"></em></i>
           </div>
           <div class="stat">
-            <div class="stat-head"><span>Aclıq</span><b id="hunger-v">72</b></div>
+            <div class="stat-head"><span>Aclıq</span><b id="hunger-v">75</b></div>
             <i><em id="hunger"></em></i>
           </div>
         </section>
@@ -48,8 +48,9 @@
           <span id="place">Mərkəzi Meydan</span>
           <span class="sep">·</span>
           <span id="period">Gündüz</span>
-          <span id="time">09:00</span>
+          <span id="time">09:15</span>
         </div>
+        <div id="taxi-status" class="taxi-status hidden">Taksi: Sərnişin axtarılır</div>
       </div>
 
       <div class="hud-right">
@@ -67,8 +68,45 @@
       </div>
     </div>
 
+    <!-- Middle-Right Live City Minimap -->
+    <div id="minimap-wrap" class="minimap-wrap">
+      <div class="minimap-head">
+        <span>Xəritə</span>
+        <small id="map-coords">0, 0</small>
+      </div>
+      <canvas id="minimap" width="160" height="160"></canvas>
+    </div>
+
     <div id="toast"></div>
     <div id="near"></div>
+
+    <!-- Drive-Thru Order Menu (Baku Burger — no exiting car!) -->
+    <div id="drivethru-panel" class="modal-dock hidden">
+      <div class="modal-head">
+        <b>Baku Burger · Drive-Thru</b>
+        <span>Maşından düşmədən sifariş ver</span>
+      </div>
+      <div class="modal-actions">
+        <button type="button" class="choice-btn" data-dt="burger">Burger + Kola · 16 AZN (Aclıq +42)</button>
+        <button type="button" class="choice-btn" data-dt="combo">Böyük Kombo · 24 AZN (Aclıq +65, Enerji +15)</button>
+        <button type="button" class="choice-btn" data-dt="drink">Buzlu İçki · 8 AZN (Enerji +18, Əhval +12)</button>
+      </div>
+    </div>
+
+    <!-- Clothing Boutique Outfit Selector -->
+    <div id="clothes-panel" class="modal-dock hidden">
+      <div class="modal-head">
+        <b>Paltar Dükanı · Geyim Seçimi</b>
+        <button type="button" id="btn-close-clothes" class="close-mini">Bağla</button>
+      </div>
+      <div class="modal-actions">
+        <button type="button" class="choice-btn" data-outfit="0">Klassik Mavi (0 AZN)</button>
+        <button type="button" class="choice-btn" data-outfit="1">Qara Kuryer Dəri (30 AZN)</button>
+        <button type="button" class="choice-btn" data-outfit="2">Qızılı VIP Kostyum (55 AZN)</button>
+        <button type="button" class="choice-btn" data-outfit="3">Yaşıl Küçə Stili (25 AZN)</button>
+        <button type="button" class="choice-btn" data-outfit="4">Qırmızı İdman Dəsti (35 AZN)</button>
+      </div>
+    </div>
 
     <div id="drive-hud" class="drive-hud hidden">
       <div class="speed-box">
@@ -82,7 +120,10 @@
     </div>
 
     <div class="controls" id="controls-dock">
-      <div id="joy"><div id="stick"></div></div>
+      <div id="joy">
+        <div class="joy-ring"></div>
+        <div id="stick"></div>
+      </div>
 
       <div id="hint" class="hint">WASD: Hərəkət · E: Qarşılıqlı əlaqə · Shift: Nitro · Space: Drift · H: Siqnal</div>
 

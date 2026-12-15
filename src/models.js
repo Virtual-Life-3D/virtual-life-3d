@@ -64,7 +64,7 @@ export function createModelBuilders(T, tex) {
     return m;
   }
 
-  // 1. Articulated Minecraft-inspired Character (10+ parts)
+  // 1. Articulated Minecraft-inspired Character (10+ parts, supports live outfit switching)
   function createCharacter({
     shirt = 0x3b82f6,
     pants = 0x2a3b4e,
@@ -74,9 +74,9 @@ export function createModelBuilders(T, tex) {
     backpack = false,
   } = {}) {
     const g = new T.Group();
-    const mShirt = stdMat(shirt, 0.78, 0.04);
+    const mShirt = stdMat(shirt, 0.78, 0.04, null, { unique: true });
     const mCollar = stdMat(0xf1f5f9, 0.7, 0.05);
-    const mPants = stdMat(pants, 0.85, 0.03);
+    const mPants = stdMat(pants, 0.85, 0.03, null, { unique: true });
     const mSkin = stdMat(skin, 0.72, 0.02);
     const mHair = stdMat(hair, 0.88, 0.02);
     const mShoe = stdMat(0x232931, 0.6, 0.15);
@@ -88,7 +88,7 @@ export function createModelBuilders(T, tex) {
     // Torso & collar
     addBox(g, 0.56, 0.68, 0.3, mShirt, 0, 1.12, 0);
     addBox(g, 0.3, 0.1, 0.32, mCollar, 0, 1.43, 0);
-    addBox(g, 0.58, 0.08, 0.32, stdMat(0x1e293b, 0.5, 0.3), 0, 0.79, 0); // belt
+    addBox(g, 0.58, 0.08, 0.32, stdMat(0x1e293b, 0.5, 0.3), 0, 0.79, 0);
 
     if (backpack) {
       addBox(g, 0.42, 0.5, 0.18, stdMat(0xd97706, 0.7, 0.05), 0, 1.15, -0.22);
@@ -109,11 +109,12 @@ export function createModelBuilders(T, tex) {
     addBox(head, 0.055, 0.065, 0.05, mEye, -0.1, 0.02, 0.232, false);
     addBox(head, 0.055, 0.065, 0.05, mEye, 0.1, 0.02, 0.232, false);
 
-    if (cap) {
-      const mCap = stdMat(cap, 0.65, 0.08);
-      addBox(head, 0.53, 0.12, 0.52, mCap, 0, 0.26, 0);
-      addBox(head, 0.48, 0.05, 0.24, mCap, 0, 0.2, 0.29);
-    }
+    const mCap = stdMat(cap || 0xef4444, 0.65, 0.08, null, { unique: true });
+    const capGroup = new T.Group();
+    addBox(capGroup, 0.53, 0.12, 0.52, mCap, 0, 0.26, 0);
+    addBox(capGroup, 0.48, 0.05, 0.24, mCap, 0, 0.2, 0.29);
+    capGroup.visible = !!cap;
+    head.add(capGroup);
 
     // Pivot arms at shoulder
     const al = new T.Group();
@@ -141,7 +142,19 @@ export function createModelBuilders(T, tex) {
     addBox(lr, 0.23, 0.62, 0.25, mPants, 0, -0.32, 0);
     addBox(lr, 0.24, 0.14, 0.33, mShoe, 0, -0.68, 0.04);
 
-    return { group: g, head, al, ar, ll, lr };
+    return { group: g, head, al, ar, ll, lr, mShirt, mPants, mCap, capGroup };
+  }
+
+  function applyOutfit(char, outfit) {
+    if (!char || !outfit) return;
+    char.mShirt.color.setHex(outfit.shirt);
+    char.mPants.color.setHex(outfit.pants);
+    if (outfit.cap) {
+      char.capGroup.visible = true;
+      char.mCap.color.setHex(outfit.cap);
+    } else {
+      char.capGroup.visible = false;
+    }
   }
 
   // 2. Detailed Multi-Part Car (12+ parts, steering front wheels, lights, exhausts)
@@ -385,7 +398,7 @@ export function createModelBuilders(T, tex) {
     return { group: g, prop, lStrobe, rStrobe, tStrobe };
   }
 
-  // 4. Enterable Exterior Building (House / Villa / Market / Cafe / Tower)
+  // 4. Enterable Exterior Building (House / Villa / Market / Cafe / Clothes / Tower)
   function createBuilding({
     x,
     z,
@@ -396,12 +409,14 @@ export function createModelBuilders(T, tex) {
     wallColor = 0xf4ead5,
     roofColor = 0x8c4438,
     accentColor = 0x3b6e7c,
-    kind = 'house', // 'house' | 'shop' | 'cafe' | 'tower'
-    doorZSide = 1, // +1 = front faces +Z, -1 = front faces -Z
+    kind = 'house', // 'house' | 'shop' | 'cafe' | 'clothes' | 'tower'
+    doorZSide = 1, // +1 = front faces +Z, -1 = front faces -Z (before rotY)
+    rotY = 0,
     signLabel = '',
   }) {
     const g = new T.Group();
     g.position.set(x, 0, z);
+    g.rotation.y = rotY;
 
     const mWall = stdMat(wallColor, 0.85, 0.04, wallMap, { unique: true });
     const mTrim = stdMat(0xe5dfd3, 0.78, 0.05);
@@ -421,7 +436,7 @@ export function createModelBuilders(T, tex) {
     // Main volume
     addBox(g, w, h, d, mWall, 0, 0.38 + h / 2, 0);
 
-    // Corner pillars (Minecraft craft framing)
+    // Corner pillars
     for (const sx of [-1, 1]) {
       for (const sz of [-1, 1]) {
         addBox(g, 0.34, h + 0.08, 0.34, mTrim, sx * (w / 2 - 0.1), 0.38 + h / 2, sz * (d / 2 - 0.1));
@@ -433,17 +448,15 @@ export function createModelBuilders(T, tex) {
       addBox(g, w + 0.5, 0.4, d + 0.5, mTrim, 0, 0.38 + h + 0.2, 0);
       addBox(g, w * 0.72, 1.4, d * 0.72, mStone, 0, 0.38 + h + 1.1, 0);
       addBox(g, 0.2, 2.2, 0.2, stdMat(0x94a3b8, 0.25, 0.85), 0, 0.38 + h + 2.8, 0);
-    } else if (kind === 'shop' || kind === 'cafe') {
+    } else if (kind === 'shop' || kind === 'cafe' || kind === 'clothes') {
       addBox(g, w + 0.45, 0.38, d + 0.45, mTrim, 0, 0.38 + h + 0.19, 0);
-      // Striped/colored awning on front
       const awZ = doorZSide * (d / 2 + 0.9);
       const aw = addBox(g, w * 0.88, 0.22, 1.75, stdMat(accentColor, 0.7, 0.08), 0, 2.95, awZ);
       aw.rotation.x = doorZSide * 0.18;
-      // Sign board
-      addBox(g, w * 0.55, 0.55, 0.22, stdMat(0x1e293b, 0.5, 0.2), 0, 3.85, doorZSide * (d / 2 + 0.12));
-      addBox(g, w * 0.5, 0.42, 0.24, stdMat(0xf59e0b, 0.4, 0.15, null, { emissive: 0xb45309, emissiveIntensity: 0.25 }), 0, 3.85, doorZSide * (d / 2 + 0.13), false);
+      const signGlow = kind === 'clothes' ? 0xec4899 : 0xf59e0b;
+      addBox(g, w * 0.58, 0.58, 0.22, stdMat(0x1e293b, 0.5, 0.2), 0, 3.85, doorZSide * (d / 2 + 0.12));
+      addBox(g, w * 0.52, 0.44, 0.24, stdMat(signGlow, 0.4, 0.15, null, { emissive: signGlow, emissiveIntensity: 0.35 }), 0, 3.85, doorZSide * (d / 2 + 0.13), false);
     } else {
-      // Stepped voxel pitched roof + chimney
       const steps = 4;
       for (let i = 0; i < steps; i++) {
         const shrink = i * 1.15;
@@ -465,9 +478,7 @@ export function createModelBuilders(T, tex) {
     const fz = doorZSide * (d / 2 + 0.04);
     addBox(g, 1.56, 2.45, 0.22, mTrim, 0, 1.58, fz);
     addBox(g, 1.24, 2.24, 0.26, mWood, 0, 1.48, fz);
-    // Door handle
     addBox(g, 0.12, 0.22, 0.32, stdMat(0xfbbf24, 0.2, 0.9), 0.42, 1.45, fz);
-    // Porch step & glowing entry marker
     addBox(g, 2.3, 0.2, 1.4, mStone, 0, 0.1, doorZSide * (d / 2 + 0.75));
     const matGlow = new T.MeshStandardMaterial({
       color: 0xf59e0b,
@@ -493,12 +504,86 @@ export function createModelBuilders(T, tex) {
       }
     }
 
+    // Transform local door vector by rotY
+    const localDoorZ = doorZSide * (d / 2 + 1.15);
+    const doorWorld = new T.Vector3(
+      x + Math.sin(rotY) * localDoorZ,
+      0,
+      z + Math.cos(rotY) * localDoorZ
+    );
+    const exitVec = new T.Vector3(
+      Math.sin(rotY) * doorZSide,
+      0,
+      Math.cos(rotY) * doorZSide
+    );
+    const rot90 = Math.abs(Math.sin(rotY)) > 0.7;
+    const hw = (rot90 ? d : w) / 2 + 0.5;
+    const hd = (rot90 ? w : d) / 2 + 0.5;
+
     return {
       group: g,
       winMat: mWin,
-      doorWorld: new T.Vector3(x, 0, z + doorZSide * (d / 2 + 1.0)),
-      bounds: { minX: x - w / 2 - 0.5, maxX: x + w / 2 + 0.5, minZ: z - d / 2 - 0.5, maxZ: z + d / 2 + 0.5 },
+      doorWorld,
+      exitVec,
+      bounds: { minX: x - hw, maxX: x + hw, minZ: z - hd, maxZ: z + hd },
       signLabel,
+    };
+  }
+
+  // 4B. Baku Burger Drive-Thru Restaurant (McDonald's-inspired Drive-Thru lane!)
+  function createDriveThruBuilding({ x, z }) {
+    const g = new T.Group();
+    g.position.set(x, 0, z);
+
+    const mRed = stdMat(0xdc2626, 0.7, 0.08, tex.brick, { unique: true });
+    const mGold = new T.MeshStandardMaterial({
+      color: 0xfacc15,
+      emissive: 0xeab308,
+      emissiveIntensity: 0.45,
+      roughness: 0.3,
+      metalness: 0.3,
+    });
+    const mTrim = stdMat(0xf8fafc, 0.6, 0.1);
+    const mAsphalt = stdMat(0x3f464e, 0.85, 0.05, tex.asphalt);
+    const mWin = new T.MeshStandardMaterial({
+      color: 0xbae6fd,
+      emissive: 0xfde68a,
+      emissiveIntensity: 0.35,
+      roughness: 0.12,
+      metalness: 0.5,
+    });
+
+    // Main Restaurant Building (shifted slightly +X so Drive-Thru lane sits at x - 7.5 facing the avenue)
+    addBox(g, 9.2, 0.35, 11.0, stdMat(0x64748b, 0.85, 0.05, tex.cobble), 1.5, 0.175, 0);
+    addBox(g, 8.6, 4.4, 10.2, mRed, 1.5, 2.38, 0);
+    addBox(g, 9.2, 0.45, 10.8, mGold, 1.5, 4.75, 0);
+
+    // Giant Voxel Burger Sculpture on the roof!
+    addCyl(g, 1.45, 1.45, 0.45, 14, stdMat(0xe5a95c, 0.8, 0.02), 1.5, 5.2, 0); // bottom bun
+    addCyl(g, 1.52, 1.52, 0.32, 14, stdMat(0x5c3317, 0.9, 0.02), 1.5, 5.58, 0); // patty
+    addBox(g, 2.7, 0.16, 2.7, stdMat(0xfacc15, 0.5, 0.05), 1.5, 5.82, 0); // cheese slice
+    addCyl(g, 1.5, 1.5, 0.2, 14, stdMat(0x22c55e, 0.8, 0.02), 1.5, 6.0, 0); // lettuce
+    addCyl(g, 1.15, 1.48, 0.65, 14, stdMat(0xe5a95c, 0.8, 0.02), 1.5, 6.42, 0); // top bun
+
+    // Illuminated Drive-Thru Canopy & Service Window on West side (-X, facing x=36 road)
+    addBox(g, 4.4, 0.25, 9.5, mGold, -5.0, 3.65, 0);
+    addCyl(g, 0.16, 0.18, 3.65, 8, mTrim, -7.0, 1.825, -4.1);
+    addCyl(g, 0.16, 0.18, 3.65, 8, mTrim, -7.0, 1.825, 4.1);
+    // Drive-Thru paved lane
+    addBox(g, 4.8, 0.06, 15.0, mAsphalt, -5.2, 0.04, 0, false);
+    // Glowing green Drive-Thru stop pad
+    addBox(g, 3.4, 0.05, 5.2, new T.MeshStandardMaterial({ color: 0x22c55e, emissive: 0x16a34a, emissiveIntensity: 0.6 }), -5.2, 0.075, 0, false);
+
+    // Service Window & Menu Board
+    addBox(g, 0.2, 1.5, 2.6, mWin, -2.85, 1.85, 0, false);
+    addBox(g, 0.3, 1.9, 1.6, stdMat(0x0f172a, 0.4, 0.3), -6.9, 1.4, -5.6);
+    addBox(g, 0.34, 1.5, 1.3, stdMat(0xfef08a, 0.3, 0, null, { emissive: 0xf59e0b, emissiveIntensity: 0.75 }), -6.88, 1.45, -5.6, false);
+
+    return {
+      group: g,
+      winMat: mWin,
+      driveThruPos: new T.Vector3(x - 5.2, 0, z),
+      bounds: { minX: x - 2.9, maxX: x + 6.0, minZ: z - 5.4, maxZ: z + 5.4 },
     };
   }
 
@@ -734,6 +819,47 @@ export function createModelBuilders(T, tex) {
         { name: 'Qəhvə və kruassan al (-14 AZN, Əhval +30)', x: originX, z: originZ - 3.4, r: 3.0, type: 'cafe_buy' },
         { name: 'Barista ilə söhbət et', x: originX + 2.2, z: originZ - 3.6, r: 2.5, type: 'npc' }
       );
+    } else if (kind === 'clothes') {
+      // === SPACIOUS CLOTHING BOUTIQUE INTERIOR (20x16m) ===
+      addBox(g, 9.0, 0.04, 6.0, stdMat(0xfdf2f8, 0.85, 0.05), 0, 0.02, -0.5, false); // fashion carpet
+      const mChrome = stdMat(0xe2e8f0, 0.15, 0.92);
+      const rackColors = [0x2563eb, 0x111827, 0xd97706, 0x10b981, 0xdc2626];
+
+      // 3 Clothing Racks with hanging garments
+      for (const [rx, rz] of [[-5.2, -2.5], [5.2, -2.5], [-5.2, 2.5]]) {
+        addCyl(g, 0.05, 0.05, 1.7, 6, mChrome, rx - 1.4, 0.85, rz);
+        addCyl(g, 0.05, 0.05, 1.7, 6, mChrome, rx + 1.4, 0.85, rz);
+        addBox(g, 3.0, 0.08, 0.08, mChrome, rx, 1.7, rz);
+        for (let i = 0; i < 5; i++) {
+          addBox(g, 0.36, 0.85, 0.24, stdMat(rackColors[i], 0.75, 0.05), rx - 1.0 + i * 0.5, 1.25, rz, false);
+        }
+        colliders.push({ minX: originX + rx - 1.6, maxX: originX + rx + 1.6, minZ: originZ + rz - 0.5, maxZ: originZ + rz + 0.5 });
+      }
+
+      // Display Mannequins on pedestals
+      for (const [mx, shirtCol] of [[-2.4, 0xf43f5e], [2.4, 0x3b82f6]]) {
+        addCyl(g, 0.7, 0.75, 0.35, 12, stdMat(0xf8fafc, 0.4, 0.1), mx, 0.175, -5.8);
+        const man = createCharacter({ shirt: shirtCol, pants: 0x0f172a, cap: 0xfacc15 });
+        man.group.position.set(mx, 0.35, -5.8);
+        g.add(man.group);
+      }
+
+      // Dressing Mirror (East wall)
+      addBox(g, 0.12, 2.8, 3.6, stdMat(0xdbeafe, 0.05, 0.95), 9.65, 1.5, 1.5, false);
+      addBox(g, 0.16, 3.0, 3.85, mBeam, 9.75, 1.5, 1.5, false);
+
+      // Checkout counter & Fashion Stylist NPC
+      addBox(g, 4.2, 1.05, 1.1, stdMat(0x1e293b, 0.4, 0.25), 5.2, 0.525, 4.6);
+      const stylist = createCharacter({ shirt: 0xec4899, hair: 0x1e1b18 });
+      stylist.group.position.set(5.2, 0, 5.8);
+      stylist.group.rotation.y = Math.PI;
+      g.add(stylist.group);
+
+      interactables.push(
+        { name: 'Geyim seç və dəyiş', x: originX - 5.2, z: originZ - 0.8, r: 3.2, type: 'clothes_rack' },
+        { name: 'Güzgüdə geyim sına', x: originX + 7.8, z: originZ + 1.5, r: 3.0, type: 'clothes_rack' },
+        { name: 'Moda məsləhətçisi ilə danış', x: originX + 5.2, z: originZ + 3.5, r: 2.6, type: 'npc' }
+      );
     }
 
     return {
@@ -756,9 +882,11 @@ export function createModelBuilders(T, tex) {
     addCyl,
     addContactShadow,
     createCharacter,
+    applyOutfit,
     createCar,
     createAirplane,
     createBuilding,
+    createDriveThruBuilding,
     createInteriorZone,
   };
 }

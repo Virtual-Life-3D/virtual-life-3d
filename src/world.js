@@ -1,6 +1,6 @@
 // Complete 3D Open World: city grid, enterable buildings, interiors, traffic, auto-dodging NPCs, planes, clouds, day/night cycle
 export function createWorld(T, scene, tex, models, isSoftwareGl) {
-  const { stdMat, addBox, addCyl, createCharacter, createCar, createAirplane, createBuilding, createInteriorZone } = models;
+  const { stdMat, addBox, addCyl, createCharacter, createCar, createAirplane, createBuilding, createDriveThruBuilding, createInteriorZone } = models;
 
   // === LIGHTING & SKY RIG ===
   const hemiLight = new T.HemisphereLight(0xcbeeff, 0x5c7349, 0.9);
@@ -224,14 +224,15 @@ export function createWorld(T, scene, tex, models, isSoftwareGl) {
       const zone = createInteriorZone(interiorKind, interiorCoords[0], interiorCoords[1]);
       scene.add(zone.group);
       interiors[interiorKind] = zone;
+      const ex = b.exitVec || new T.Vector3(0, 0, cfg.doorZSide || 1);
       outsidePlaces.push({
         name: `${cfg.signLabel} — İçəri gir`,
         x: b.doorWorld.x,
         z: b.doorWorld.z,
-        r: 2.5,
+        r: 2.6,
         type: 'enter_interior',
         interiorKey: interiorKind,
-        exitReturnPos: new T.Vector3(b.doorWorld.x, 0, b.doorWorld.z + (cfg.doorZSide || 1) * 1.6),
+        exitReturnPos: new T.Vector3(b.doorWorld.x + ex.x * 1.6, 0, b.doorWorld.z + ex.z * 1.6),
       });
     }
     return b;
@@ -304,12 +305,38 @@ export function createWorld(T, scene, tex, models, isSoftwareGl) {
     scene.add(umb);
   }
 
+  // 4. Paltar Dükanı "Moda" (West Avenue facing +X) -> Enterable spacious 20x16m Clothing Boutique!
+  registerBuilding(
+    {
+      x: -50,
+      z: 17,
+      w: 10.0,
+      h: 4.8,
+      d: 7.5,
+      wallMap: tex.plaster,
+      wallColor: 0xfce7f3,
+      accentColor: 0xdb2777,
+      kind: 'clothes',
+      doorZSide: 1,
+      rotY: Math.PI / 2,
+      signLabel: 'Paltar Dükanı',
+    },
+    'clothes',
+    [680, 0]
+  );
+
+  // 5. Baku Burger Drive-Thru (McDonald's style, East Avenue facing -X, order from car!)
+  const driveThru = createDriveThruBuilding({ x: 51, z: 17 });
+  scene.add(driveThru.group);
+  winMats.push(driveThru.winMat);
+  buildingColliders.push(driveThru.bounds);
+
   // Surrounding Skyline & Neighborhood Buildings (for rich GTA-like city density)
   const skyline = [
     { x: -53, z: -20, w: 12, h: 14, d: 12, wallMap: tex.plaster, wallColor: 0xcbd5e1, kind: 'tower', doorZSide: 1, signLabel: 'Biznes Mərkəzi' },
-    { x: -53, z: 18, w: 11, h: 11, d: 11, wallMap: tex.brick, wallColor: 0xd9b89c, kind: 'tower', doorZSide: 1, signLabel: 'Yaşayış Binası' },
+    { x: -53, z: 52, w: 11, h: 11, d: 11, wallMap: tex.brick, wallColor: 0xd9b89c, kind: 'tower', doorZSide: -1, signLabel: 'Yaşayış Binası' },
     { x: 53, z: -18, w: 12, h: 15, d: 12, wallMap: tex.plaster, wallColor: 0xbfd3e0, kind: 'tower', doorZSide: -1, signLabel: 'Xəzər Plaza' },
-    { x: 53, z: 18, w: 10, h: 5.5, d: 8, wallMap: tex.plaster, wallColor: 0xf1dec2, roofColor: 0x3b6e7c, kind: 'house', doorZSide: -1, signLabel: 'Sahil Evi' },
+    { x: 53, z: 52, w: 10, h: 5.5, d: 8, wallMap: tex.plaster, wallColor: 0xf1dec2, roofColor: 0x3b6e7c, kind: 'house', doorZSide: -1, signLabel: 'Sahil Evi' },
     { x: -18, z: -53, w: 10, h: 5.4, d: 8, wallMap: tex.brick, wallColor: 0xe2c7b3, roofColor: 0x475569, kind: 'house', doorZSide: 1, signLabel: 'Şimal Villa' },
     { x: 18, z: -53, w: 12, h: 12, d: 11, wallMap: tex.plaster, wallColor: 0xdbeafe, kind: 'tower', doorZSide: 1, signLabel: 'Otel Bakı' },
     { x: -18, z: 53, w: 10, h: 5.2, d: 8, wallMap: tex.plaster, wallColor: 0xdce9de, roofColor: 0x994235, kind: 'house', doorZSide: -1, signLabel: 'Bağ Evi' },
@@ -980,15 +1007,75 @@ export function createWorld(T, scene, tex, models, isSoftwareGl) {
     }
   }
 
+  // === TAXI PASSENGER BEACONS & STOPS ===
+  const taxiStops = [
+    { name: 'Supermarket', x: 18, z: -6.5 },
+    { name: 'Kafe Xəzər', x: -18, z: 6.5 },
+    { name: 'Mərkəzi Park', x: 6.5, z: 18 },
+    { name: 'Baku Burger', x: 40.5, z: 17 },
+    { name: 'Paltar Dükanı', x: -40.5, z: 17 },
+    { name: 'Otel Bakı', x: 18, z: -40.5 },
+    { name: 'Öz Evin (Villa)', x: -18, z: -6.5 },
+    { name: 'Biznes Mərkəzi', x: -40.5, z: -18 },
+  ];
+
+  function createBeacon(color) {
+    const g = new T.Group();
+    const ring = new T.Mesh(
+      new T.RingGeometry(1.7, 2.35, 24),
+      new T.MeshBasicMaterial({ color, side: T.DoubleSide, transparent: true, opacity: 0.85, depthWrite: false })
+    );
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.y = 0.1;
+    g.add(ring);
+    const pillar = new T.Mesh(
+      new T.CylinderGeometry(0.45, 0.45, 5.5, 12, 1, true),
+      new T.MeshBasicMaterial({ color, transparent: true, opacity: 0.22, side: T.DoubleSide, depthWrite: false })
+    );
+    pillar.position.y = 2.8;
+    g.add(pillar);
+    const arrow = new T.Mesh(
+      new T.OctahedronGeometry(0.55, 0),
+      new T.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.7 })
+    );
+    arrow.position.y = 3.2;
+    g.add(arrow);
+    g.visible = false;
+    scene.add(g);
+    return { group: g, arrow };
+  }
+
+  const taxiPickupBeacon = createBeacon(0x22c55e);
+  const taxiDropoffBeacon = createBeacon(0xfacc15);
+  const taxiPassengerNpc = createCharacter({ shirt: 0x0ea5e9, pants: 0x1e293b, hair: 0x2c1e16, cap: 0xfacc15 });
+  taxiPassengerNpc.group.visible = false;
+  scene.add(taxiPassengerNpc.group);
+
+  const mapLocations = [
+    { label: 'Ev', x: -18, z: -19, color: '#60a5fa' },
+    { label: 'Market', x: 18, z: -18, color: '#38bdf8' },
+    { label: 'Kafe', x: -18, z: 17, color: '#fb923c' },
+    { label: 'Park', x: 18, z: 18, color: '#4ade80' },
+    { label: 'Burger', x: 51, z: 17, color: '#f87171' },
+    { label: 'Paltar', x: -50, z: 17, color: '#f472b6' },
+  ];
+
   return {
     buildingColliders,
     outsidePlaces,
     interiors,
+    driveThru,
     cars,
     trafficCars,
     npcs,
     ramps,
     collectibles,
+    taxiStops,
+    taxiPickupBeacon,
+    taxiDropoffBeacon,
+    taxiPassengerNpc,
+    mapLocations,
+    roadOffsets,
     spawnParticle,
     getPeriodName,
     updateAtmosphere,

@@ -17,7 +17,6 @@ import { createWorld } from './src/world.js';
   }
   const T = window.THREE;
 
-  // Software WebGL detection (SwiftShader / llvmpipe / WARP) — scales only rendering cost
   const isSoftwareGl = (() => {
     try {
       const gl = document.createElement('canvas').getContext('webgl2') || document.createElement('canvas').getContext('webgl');
@@ -32,7 +31,6 @@ import { createWorld } from './src/world.js';
     }
   })();
 
-  // Renderer & Scene
   const renderer = new T.WebGLRenderer({
     antialias: !isSoftwareGl,
     powerPreference: 'high-performance',
@@ -65,12 +63,19 @@ import { createWorld } from './src/world.js';
   const models = createModelBuilders(T, tex);
   const world = createWorld(T, scene, tex, models, isSoftwareGl);
 
-  // Player Avatar
+  const OUTFITS = [
+    { name: 'Klassik Mavi', price: 0, shirt: 0x2563eb, pants: 0x1e293b, cap: 0xef4444 },
+    { name: 'Qara Kuryer Dəri', price: 30, shirt: 0x111827, pants: 0x0f172a, cap: null },
+    { name: 'Qızılı VIP Kostyum', price: 55, shirt: 0xb45309, pants: 0x1e293b, cap: null },
+    { name: 'Yaşıl Küçə Stili', price: 25, shirt: 0x10b981, pants: 0x334155, cap: 0xf8fafc },
+    { name: 'Qırmızı İdman Dəsti', price: 35, shirt: 0xdc2626, pants: 0x111827, cap: 0x111827 },
+  ];
+
   const player = models.createCharacter({
-    shirt: 0x2563eb,
-    pants: 0x1e293b,
+    shirt: OUTFITS[0].shirt,
+    pants: OUTFITS[0].pants,
     hair: 0x3b2820,
-    cap: 0xef4444,
+    cap: OUTFITS[0].cap,
     backpack: true,
   });
   player.x = -12;
@@ -80,21 +85,25 @@ import { createWorld } from './src/world.js';
   player.group.position.set(player.x, 0, player.z);
   scene.add(player.group);
 
-  // Persistent Game State
   const defaults = {
     energy: 85,
     mood: 80,
     hunger: 75,
     money: 350,
-    questStep: 0, // 0: meet NPC, 1: drive car, 2: enter house, 3: collect 3 stars, 4: done
+    questStep: 0,
     stars: 0,
     timeHours: 9.25,
+    outfitIdx: 0,
+    ownedOutfits: [0],
   };
   let state = { ...defaults };
   try {
     const saved = JSON.parse(localStorage.getItem('vl-save-v10') || '{}');
     state = { ...defaults, ...saved };
+    if (!Array.isArray(state.ownedOutfits)) state.ownedOutfits = [0];
   } catch (_) {}
+
+  models.applyOutfit(player, OUTFITS[state.outfitIdx] || OUTFITS[0]);
 
   const clamp100 = (v) => Math.max(0, Math.min(100, v));
   function save() {
@@ -106,10 +115,10 @@ import { createWorld } from './src/world.js';
   function getQuestText() {
     switch (state.questStep) {
       case 0: return 'Şəhər sakini ilə tanış ol (E)';
-      case 1: return 'Avtomobilə min və şəhərdə sür (E)';
+      case 1: return 'Avtomobilə min və sür (E)';
       case 2: return 'Öz evinin (Villa) içinə gir (E)';
       case 3: return `Qızıl ulduzları topla (${Math.min(3, state.stars)}/3)`;
-      default: return 'Şəhər əfsanəsi! Sərbəst kəşf et';
+      default: return 'Taksi sür, Drive-Thru sifariş et, kəşf et!';
     }
   }
 
@@ -135,21 +144,122 @@ import { createWorld } from './src/world.js';
     toast.textContent = text;
     toast.classList.add('show');
     clearTimeout(say._timer);
-    say._timer = setTimeout(() => toast.classList.remove('show'), 3000);
+    say._timer = setTimeout(() => toast.classList.remove('show'), 3200);
   }
 
   // Runtime Mode State
   let activeCar = null;
-  let activeInterior = null; // null or { key, zone, exitReturnPos }
+  let activeInterior = null;
   let near = null;
-  let camMode = 0; // 0: chase/orbit, 1: cinematic low/far, 2: top-down GTA classic
-  let camYaw = 0.35;
+  let inDriveThru = false;
+  let camMode = 0;
+  let camYaw = 0.0;
   let camPitch = 0.25;
-  let camPos = new T.Vector3(-6, 6, 18);
+  let camPos = new T.Vector3(-12, 6, 20);
   let camLook = new T.Vector3(player.x, 1.3, player.z);
   let needsTimer = 0;
   let driftRewardTimer = 0;
   let zenMode = false;
+
+  // Taxi Mission State
+  let taxiMission = null; // { stage: 'pickup'|'dropoff', pickup, dropoff, fare }
+  const taxiStatusEl = $('taxi-status');
+
+  function startTaxiFare() {
+    const stops = world.taxiStops;
+    const pIdx = Math.floor(Math.random() * stops.length);
+    let dIdx = Math.floor(Math.random() * stops.length);
+    if (dIdx === pIdx) dIdx = (pIdx + 3) % stops.length;
+    const pickup = stops[pIdx];
+    const dropoff = stops[dIdx];
+    const dist = Math.hypot(dropoff.x - pickup.x, dropoff.z - pickup.z);
+    const fare = Math.round(45 + dist * 0.65);
+
+    taxiMission = { stage: 'pickup', pickup, dropoff, fare };
+    world.taxiPickupBeacon.group.position.set(pickup.x, 0, pickup.z);
+    world.taxiPickupBeacon.group.visible = true;
+    world.taxiDropoffBeacon.group.visible = false;
+    world.taxiPassengerNpc.group.position.set(pickup.x + 1.1, 0, pickup.z);
+    world.taxiPassengerNpc.group.visible = true;
+
+    taxiStatusEl.classList.remove('hidden');
+    taxiStatusEl.textContent = `Taksi: Sərnişini götür — ${pickup.name}`;
+    say(`Yeni sifariş! ${pickup.name} məntəqəsindən sərnişin götür (+${fare} AZN)`);
+  }
+
+  function clearTaxiFare() {
+    taxiMission = null;
+    world.taxiPickupBeacon.group.visible = false;
+    world.taxiDropoffBeacon.group.visible = false;
+    world.taxiPassengerNpc.group.visible = false;
+    taxiStatusEl.classList.add('hidden');
+  }
+
+  // Baku Burger Drive-Thru Orders
+  const DRIVETHRU_ITEMS = {
+    burger: { cost: 16, hunger: 42, energy: 6, mood: 14, label: 'Burger + Kola' },
+    combo: { cost: 24, hunger: 65, energy: 15, mood: 20, label: 'Böyük Kombo Menyu' },
+    drink: { cost: 8, hunger: 8, energy: 18, mood: 12, label: 'Buzlu İçki' },
+  };
+
+  function orderDriveThru(itemKey) {
+    const item = DRIVETHRU_ITEMS[itemKey];
+    if (!item) return;
+    if (state.money < item.cost) {
+      say(`${item.cost} AZN lazımdır.`);
+      return;
+    }
+    state.money -= item.cost;
+    state.hunger = clamp100(state.hunger + item.hunger);
+    state.energy = clamp100(state.energy + item.energy);
+    state.mood = clamp100(state.mood + item.mood);
+    sound.playCoin();
+    say(`${item.label} təhvil verildi! (Maşından düşmədən)`);
+    updateHud();
+    save();
+  }
+
+  document.querySelectorAll('[data-dt]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      unlockAudioOnce();
+      orderDriveThru(btn.getAttribute('data-dt'));
+    });
+  });
+
+  // Clothing Shop Outfit Selector
+  function openClothesPanel() {
+    $('clothes-panel').classList.remove('hidden');
+  }
+  function closeClothesPanel() {
+    $('clothes-panel').classList.add('hidden');
+  }
+  $('btn-close-clothes').onclick = closeClothesPanel;
+
+  document.querySelectorAll('[data-outfit]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      unlockAudioOnce();
+      const idx = Number(btn.getAttribute('data-outfit'));
+      const outfit = OUTFITS[idx];
+      if (!outfit) return;
+      const owned = state.ownedOutfits.includes(idx);
+      if (!owned) {
+        if (state.money < outfit.price) {
+          say(`Bu geyim üçün ${outfit.price} AZN lazımdır.`);
+          return;
+        }
+        state.money -= outfit.price;
+        state.ownedOutfits.push(idx);
+      }
+      state.outfitIdx = idx;
+      state.mood = clamp100(state.mood + 15);
+      models.applyOutfit(player, outfit);
+      sound.playCoin();
+      say(`Yeni stil geyinildi: ${outfit.name}!`);
+      updateHud();
+      save();
+      closeClothesPanel();
+    });
+  });
 
   // Touch / Mobile / Keyboard Input
   const keys = {};
@@ -163,7 +273,15 @@ import { createWorld } from './src/world.js';
     unlockAudioOnce();
     const k = e.key.toLowerCase();
     keys[k] = true;
-    if (k === 'e' || k === 'f') interact();
+    if (k === 'e' || k === 'f') {
+      if (inDriveThru && activeCar) orderDriveThru('burger');
+      else interact();
+    }
+    if (inDriveThru) {
+      if (k === '1') orderDriveThru('burger');
+      if (k === '2') orderDriveThru('combo');
+      if (k === '3') orderDriveThru('drink');
+    }
     if (k === 'h') {
       if (activeCar) sound.playHorn();
       else toggleZenMode();
@@ -197,8 +315,7 @@ import { createWorld } from './src/world.js';
 
   function advanceTime(hours) {
     state.timeHours = (state.timeHours + hours) % 24;
-    const period = world.getPeriodName(state.timeHours);
-    say(`Vaxt: ${period}`);
+    say(`Vaxt: ${world.getPeriodName(state.timeHours)}`);
     save();
   }
 
@@ -207,12 +324,15 @@ import { createWorld } from './src/world.js';
   $('btn-audio').onclick = toggleMute;
   $('btn-hud').onclick = toggleZenMode;
   $('hud-restore').onclick = toggleZenMode;
-  $('action').onclick = () => { unlockAudioOnce(); interact(); };
+  $('action').onclick = () => {
+    unlockAudioOnce();
+    if (inDriveThru && activeCar) orderDriveThru('burger');
+    else interact();
+  };
 
-  // Car Action Touch Buttons
   $('btn-horn').onclick = () => { unlockAudioOnce(); sound.playHorn(); };
   const bindHold = (el, flag) => {
-    el.addEventListener('pointerdown', (e) => { e.preventDefault(); unlockAudioOnce(); touchFlags[flag] = true; });
+    el.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); unlockAudioOnce(); touchFlags[flag] = true; });
     el.addEventListener('pointerup', () => { touchFlags[flag] = false; });
     el.addEventListener('pointercancel', () => { touchFlags[flag] = false; });
     el.addEventListener('pointerleave', () => { touchFlags[flag] = false; });
@@ -220,61 +340,73 @@ import { createWorld } from './src/world.js';
   bindHold($('btn-nitro'), 'nitro');
   bindHold($('btn-drift'), 'drift');
 
-  // Virtual Joystick
+  // === HIGH-PRECISION VIRTUAL JOYSTICK (Fixed center, deadzone, window fallback, zero camera bleed) ===
   const joy = { x: 0, y: 0 };
   const joyEl = $('joy');
   const stickEl = $('stick');
   let joyId = null;
 
-  function updateJoy(e) {
+  function updateJoy(clientX, clientY) {
     const r = joyEl.getBoundingClientRect();
-    let dx = e.clientX - r.left - r.width / 2;
-    let dy = e.clientY - r.top - r.height / 2;
-    const max = r.width * 0.34;
+    let dx = clientX - (r.left + r.width / 2);
+    let dy = clientY - (r.top + r.height / 2);
+    const max = r.width * 0.41;
     const len = Math.hypot(dx, dy);
     if (len > max) {
       dx = (dx / len) * max;
       dy = (dy / len) * max;
     }
-    joy.x = dx / max;
-    joy.y = dy / max;
-    stickEl.style.transform = `translate(${dx}px, ${dy}px)`;
+    const nx = dx / max;
+    const ny = dy / max;
+    joy.x = Math.abs(nx) < 0.06 ? 0 : nx;
+    joy.y = Math.abs(ny) < 0.06 ? 0 : ny;
+    stickEl.style.transform = `translate3d(${dx}px, ${dy}px, 0)`;
   }
 
   function resetJoy() {
     joyId = null;
     joy.x = 0;
     joy.y = 0;
-    stickEl.style.transform = 'translate(0, 0)';
+    stickEl.style.transform = 'translate3d(0, 0, 0)';
   }
 
   joyEl.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
     unlockAudioOnce();
     joyId = e.pointerId;
-    joyEl.setPointerCapture(joyId);
-    updateJoy(e);
+    try { joyEl.setPointerCapture(joyId); } catch (_) {}
+    updateJoy(e.clientX, e.clientY);
   });
-  joyEl.addEventListener('pointermove', (e) => {
-    if (e.pointerId === joyId) updateJoy(e);
+
+  window.addEventListener('pointermove', (e) => {
+    if (joyId !== null && e.pointerId === joyId) {
+      e.preventDefault();
+      updateJoy(e.clientX, e.clientY);
+      return;
+    }
+    if (drag && e.pointerId === drag.id) {
+      camYaw -= (e.clientX - drag.x) * 0.0055;
+      camPitch = T.MathUtils.clamp(camPitch + (e.clientY - drag.y) * 0.0035, 0.05, 0.72);
+      drag.x = e.clientX;
+      drag.y = e.clientY;
+    }
   });
-  joyEl.addEventListener('pointerup', resetJoy);
-  joyEl.addEventListener('pointercancel', resetJoy);
+
+  const endPointer = (e) => {
+    if (joyId !== null && e.pointerId === joyId) resetJoy();
+    if (drag && e.pointerId === drag.id) drag = null;
+  };
+  window.addEventListener('pointerup', endPointer);
+  window.addEventListener('pointercancel', endPointer);
 
   // Camera Drag Orbit on Canvas
   let drag = null;
   renderer.domElement.addEventListener('pointerdown', (e) => {
     unlockAudioOnce();
-    drag = { x: e.clientX, y: e.clientY };
+    drag = { id: e.pointerId, x: e.clientX, y: e.clientY };
   });
-  window.addEventListener('pointermove', (e) => {
-    if (!drag) return;
-    camYaw -= (e.clientX - drag.x) * 0.0055;
-    camPitch = T.MathUtils.clamp(camPitch + (e.clientY - drag.y) * 0.0035, 0.05, 0.72);
-    drag = { x: e.clientX, y: e.clientY };
-  });
-  window.addEventListener('pointerup', () => { drag = null; });
 
-  // Fade transition helper for entering/exiting buildings
   function transitionFade(fn) {
     fadeEl.classList.add('on');
     sound.playDoor();
@@ -287,12 +419,14 @@ import { createWorld } from './src/world.js';
   function enterInterior(key, exitReturnPos) {
     const zone = world.interiors[key];
     if (!zone) return;
+    closeClothesPanel();
     transitionFade(() => {
       activeInterior = { key, zone, exitReturnPos: exitReturnPos.clone() };
       player.x = zone.spawnPos.x;
       player.z = zone.spawnPos.z;
       player.heading = Math.PI;
       player.group.position.set(player.x, 0, player.z);
+      camYaw = 0;
       camPos.set(player.x, 4.2, player.z + 5.5);
       camLook.set(player.x, 1.3, player.z);
       if (key === 'home' && state.questStep === 2) {
@@ -300,7 +434,8 @@ import { createWorld } from './src/world.js';
         state.money += 50;
         say('Evə xoş gəldin! (+50 AZN) İndi qızıl ulduzları topla.');
       } else {
-        say('İçəri daxil oldun. Geniş otaqları kəşf et!');
+        const titles = { home: 'Villa daxili', shop: 'Supermarket', cafe: 'Kafe Xəzər', clothes: 'Paltar Dükanı' };
+        say(`${titles[key] || 'Məkan'} — İçəri daxil oldun.`);
       }
       updateHud();
       save();
@@ -309,6 +444,7 @@ import { createWorld } from './src/world.js';
 
   function exitInterior() {
     if (!activeInterior) return;
+    closeClothesPanel();
     const ret = activeInterior.exitReturnPos;
     transitionFade(() => {
       activeInterior = null;
@@ -321,10 +457,8 @@ import { createWorld } from './src/world.js';
     });
   }
 
-  // Main Interaction Handler (E / Button)
   function interact() {
     if (activeCar) {
-      // Exit vehicle safely onto left side
       const sideX = Math.cos(activeCar.heading) * 2.3;
       const sideZ = -Math.sin(activeCar.heading) * 2.3;
       player.x = T.MathUtils.clamp(activeCar.x - sideX, -64, 64);
@@ -332,7 +466,9 @@ import { createWorld } from './src/world.js';
       player.group.visible = true;
       player.group.position.set(player.x, 0, player.z);
       activeCar.occupied = false;
+      const wasTaxi = activeCar.name.includes('Taksi');
       activeCar = null;
+      if (wasTaxi) clearTaxiFare();
       $('drive-hud').classList.add('hidden');
       $('car-btns').classList.add('hidden');
       $('action').textContent = 'Qarşılıqlı əlaqə (E)';
@@ -361,6 +497,9 @@ import { createWorld } from './src/world.js';
       } else {
         say(`${car.name} — Qaza bas! (Shift: Nitro, Space: Drift)`);
       }
+      if (car.name.includes('Taksi')) {
+        startTaxiFare();
+      }
       updateHud();
       save();
       return;
@@ -374,8 +513,11 @@ import { createWorld } from './src/world.js';
       exitInterior();
       return;
     }
+    if (near.type === 'clothes_rack') {
+      openClothesPanel();
+      return;
+    }
 
-    // Interior & City Activity Interactions
     if (near.type === 'home_bed') {
       state.energy = clamp100(state.energy + 45);
       state.timeHours = (state.timeHours + 3) % 24;
@@ -425,7 +567,6 @@ import { createWorld } from './src/world.js';
     save();
   }
 
-  // Collision Helper
   function resolveRectColliders(x, z, radius, colliders) {
     let rx = x;
     let rz = z;
@@ -446,7 +587,132 @@ import { createWorld } from './src/world.js';
     return { x: rx, z: rz, hit };
   }
 
-  // Pre-allocated scratch vectors for render loop
+  // === MIDDLE-RIGHT MINIMAP RENDERER ===
+  const mapCanvas = $('minimap');
+  const mapCtx = mapCanvas.getContext('2d');
+  const mapCoordsEl = $('map-coords');
+  let mapTimer = 0;
+
+  function drawMinimap() {
+    const W = mapCanvas.width;
+    const H = mapCanvas.height;
+    const half = W / 2;
+    const span = 140; // covers -70..+70 world coordinates
+    const toMapX = (wx) => ((wx + 70) / span) * W;
+    const toMapY = (wz) => ((wz + 70) / span) * H;
+
+    if (activeInterior) {
+      mapCtx.fillStyle = '#182430';
+      mapCtx.fillRect(0, 0, W, H);
+      mapCtx.strokeStyle = '#38bdf8';
+      mapCtx.lineWidth = 2;
+      mapCtx.strokeRect(20, 26, W - 40, H - 52);
+      const z = activeInterior.zone;
+      const px = half + ((player.x - z.originX) / (z.halfW * 2)) * (W - 50);
+      const py = half + ((player.z - z.originZ) / (z.halfD * 2)) * (H - 60);
+      mapCtx.fillStyle = '#fbbf24';
+      mapCtx.beginPath();
+      mapCtx.arc(px, py, 5, 0, Math.PI * 2);
+      mapCtx.fill();
+      mapCtx.fillStyle = '#cbd5e1';
+      mapCtx.font = '600 11px sans-serif';
+      mapCtx.textAlign = 'center';
+      mapCtx.fillText('Daxili Məkan', half, 17);
+      mapCoordsEl.textContent = 'İçəri';
+      return;
+    }
+
+    // Background grass
+    mapCtx.fillStyle = '#1d3a2c';
+    mapCtx.fillRect(0, 0, W, H);
+
+    // East River
+    mapCtx.fillStyle = '#1d4ed8';
+    mapCtx.fillRect(toMapX(66), 0, W - toMapX(66), H);
+
+    // Central Park square
+    mapCtx.fillStyle = '#2d5a3b';
+    mapCtx.fillRect(toMapX(6), toMapY(6), toMapX(30) - toMapX(6), toMapY(30) - toMapY(6));
+
+    // Road Grid
+    mapCtx.fillStyle = '#334155';
+    const rw = (9 / span) * W;
+    for (const ro of world.roadOffsets) {
+      mapCtx.fillRect(toMapX(ro) - rw / 2, 0, rw, H);
+      mapCtx.fillRect(0, toMapY(ro) - rw / 2, W, rw);
+    }
+
+    // Landmarks
+    mapCtx.font = 'bold 9px sans-serif';
+    mapCtx.textAlign = 'center';
+    for (const loc of world.mapLocations) {
+      const mx = toMapX(loc.x);
+      const my = toMapY(loc.z);
+      mapCtx.fillStyle = loc.color;
+      mapCtx.fillRect(mx - 4, my - 4, 8, 8);
+      mapCtx.fillStyle = '#f8fafc';
+      mapCtx.fillText(loc.label, mx, my - 6);
+    }
+
+    // Golden Stars
+    mapCtx.fillStyle = '#facc15';
+    for (const st of world.collectibles) {
+      if (st.collected) continue;
+      mapCtx.fillRect(toMapX(st.mesh.position.x) - 1.5, toMapY(st.mesh.position.z) - 1.5, 3, 3);
+    }
+
+    // Parked / Drivable Cars
+    for (const car of world.cars) {
+      if (car.occupied) continue;
+      const cx = toMapX(car.x);
+      const cy = toMapY(car.z);
+      mapCtx.fillStyle = car.name.includes('Taksi') ? '#facc15' : '#94a3b8';
+      mapCtx.fillRect(cx - 2.5, cy - 2.5, 5, 5);
+    }
+
+    // Taxi Mission Target + Route Guide Line
+    const px = activeCar ? activeCar.x : player.x;
+    const pz = activeCar ? activeCar.z : player.z;
+    if (taxiMission) {
+      const tgt = taxiMission.stage === 'pickup' ? taxiMission.pickup : taxiMission.dropoff;
+      const tx = toMapX(tgt.x);
+      const ty = toMapY(tgt.z);
+      mapCtx.strokeStyle = taxiMission.stage === 'pickup' ? '#22c55e' : '#facc15';
+      mapCtx.lineWidth = 1.5;
+      mapCtx.setLineDash([4, 3]);
+      mapCtx.beginPath();
+      mapCtx.moveTo(toMapX(px), toMapY(pz));
+      mapCtx.lineTo(tx, ty);
+      mapCtx.stroke();
+      mapCtx.setLineDash([]);
+
+      mapCtx.fillStyle = taxiMission.stage === 'pickup' ? '#22c55e' : '#facc15';
+      mapCtx.beginPath();
+      mapCtx.arc(tx, ty, 5.5, 0, Math.PI * 2);
+      mapCtx.fill();
+    }
+
+    // Player Directional Arrow
+    const mx = toMapX(px);
+    const my = toMapY(pz);
+    const h = activeCar ? activeCar.heading : player.heading;
+    mapCtx.save();
+    mapCtx.translate(mx, my);
+    mapCtx.rotate(-h + Math.PI);
+    mapCtx.fillStyle = '#ffffff';
+    mapCtx.beginPath();
+    mapCtx.moveTo(0, -6);
+    mapCtx.lineTo(4.5, 5);
+    mapCtx.lineTo(0, 2.5);
+    mapCtx.lineTo(-4.5, 5);
+    mapCtx.closePath();
+    mapCtx.fill();
+    mapCtx.restore();
+
+    mapCoordsEl.textContent = `${Math.round(px)}, ${Math.round(pz)}`;
+  }
+
+  // Scratch vectors
   const _targetPos = new T.Vector3();
   const _desiredCamPos = new T.Vector3();
   const clock = new T.Clock();
@@ -455,24 +721,22 @@ import { createWorld } from './src/world.js';
   function step(dt) {
     elapsed += dt;
     needsTimer += dt;
+    mapTimer += dt;
 
-    // Advance 24h day/night clock (~144 seconds per full 24h cycle)
+    // Day/night clock
     state.timeHours = (state.timeHours + dt * 0.16) % 24;
     const hInt = Math.floor(state.timeHours);
     const mInt = Math.floor((state.timeHours - hInt) * 60);
     $('time').textContent = `${String(hInt).padStart(2, '0')}:${String(mInt).padStart(2, '0')}`;
     $('period').textContent = world.getPeriodName(state.timeHours);
 
-    // Input axes
     const fwdIn = (keys.w || keys.arrowup ? 1 : 0) - (keys.s || keys.arrowdown ? 1 : 0) - joy.y;
     const strIn = (keys.d || keys.arrowright ? 1 : 0) - (keys.a || keys.arrowleft ? 1 : 0) + joy.x;
 
-    // 1. Update Atmosphere & City World (only full shadows/sky when outdoors, or keep sky updated cheaply)
     const focusX = activeInterior ? activeInterior.zone.originX : (activeCar ? activeCar.x : player.x);
     const focusZ = activeInterior ? activeInterior.zone.originZ : (activeCar ? activeCar.z : player.z);
     const nightAmt = world.updateAtmosphere(state.timeHours, elapsed, focusX, focusZ);
 
-    // Animate Villa fireplace & TV when inside Home
     if (activeInterior?.zone.fireLight) {
       activeInterior.zone.fireLight.intensity = 1.35 + Math.sin(elapsed * 14) * 0.25 + Math.cos(elapsed * 23) * 0.15;
     }
@@ -481,7 +745,45 @@ import { createWorld } from './src/world.js';
       activeInterior.zone.tvScreen.emissive.setHSL(hue, 0.7, 0.45);
     }
 
-    // 2. Player On-Foot or Driving Physics
+    // Taxi Beacons Animation & Passenger Boarding/Dropoff
+    if (taxiMission) {
+      if (taxiMission.stage === 'pickup') {
+        world.taxiPickupBeacon.arrow.rotation.y += dt * 3;
+        world.taxiPickupBeacon.arrow.position.y = 3.2 + Math.sin(elapsed * 4) * 0.35;
+        world.taxiPassengerNpc.al.rotation.x = -2.4 + Math.sin(elapsed * 8) * 0.35;
+        if (activeCar) {
+          const d = Math.hypot(activeCar.x - taxiMission.pickup.x, activeCar.z - taxiMission.pickup.z);
+          if (d < 4.4 && Math.abs(activeCar.speed) < 10) {
+            taxiMission.stage = 'dropoff';
+            world.taxiPickupBeacon.group.visible = false;
+            world.taxiPassengerNpc.group.visible = false;
+            world.taxiDropoffBeacon.group.position.set(taxiMission.dropoff.x, 0, taxiMission.dropoff.z);
+            world.taxiDropoffBeacon.group.visible = true;
+            sound.playDoor();
+            taxiStatusEl.textContent = `Sərnişin mindi → ${taxiMission.dropoff.name} (+${taxiMission.fare} AZN)`;
+            say(`Sərnişin mindi! ${taxiMission.dropoff.name} tərəfə sür.`);
+          }
+        }
+      } else if (taxiMission.stage === 'dropoff') {
+        world.taxiDropoffBeacon.arrow.rotation.y += dt * 3;
+        world.taxiDropoffBeacon.arrow.position.y = 3.2 + Math.sin(elapsed * 4) * 0.35;
+        if (activeCar) {
+          const d = Math.hypot(activeCar.x - taxiMission.dropoff.x, activeCar.z - taxiMission.dropoff.z);
+          if (d < 4.8 && Math.abs(activeCar.speed) < 11) {
+            const reward = taxiMission.fare;
+            state.money += reward;
+            state.mood = clamp100(state.mood + 12);
+            sound.playStunt();
+            say(`Sərnişin çatdırıldı! +${reward} AZN qazandın!`);
+            updateHud();
+            save();
+            startTaxiFare();
+          }
+        }
+      }
+    }
+
+    // Driving or On-Foot Physics
     if (activeCar && !activeInterior) {
       const car = activeCar;
       const throttle = T.MathUtils.clamp(fwdIn, -1, 1);
@@ -511,12 +813,11 @@ import { createWorld } from './src/world.js';
       }
       car.speed = T.MathUtils.clamp(car.speed, -12, topSpd);
 
-      // Steering (sharpens during drift!)
       const targetSteer = -steerInput * 0.52;
       car.steerAngle = T.MathUtils.damp(car.steerAngle, targetSteer, 10, dt);
-      const speedFactor = Math.min(1, Math.abs(car.speed) / 6);
+      const speedFactor = Math.min(1, Math.abs(car.speed) / 5.5);
       const dirSign = car.speed >= -0.1 ? 1 : -1;
-      const turnRate = (handbrake ? 3.2 : 2.15) * speedFactor * dirSign;
+      const turnRate = (handbrake ? 3.2 : 2.2) * speedFactor * dirSign;
       car.heading += -steerInput * turnRate * dt;
 
       const vx = Math.sin(car.heading) * car.speed;
@@ -525,13 +826,11 @@ import { createWorld } from './src/world.js';
       let nz = T.MathUtils.clamp(car.z + vz * dt, -64, 64);
 
       const col = resolveRectColliders(nx, nz, 1.85, world.buildingColliders);
-      if (col.hit) {
-        car.speed *= 0.45;
-      }
+      if (col.hit) car.speed *= 0.45;
       car.x = col.x;
       car.z = col.z;
 
-      // Stunt Jump Ramp Physics
+      // Stunt Jump Ramps
       let onRampHeight = 0;
       for (const r of world.ramps) {
         const dx = car.x - r.x;
@@ -574,7 +873,6 @@ import { createWorld } from './src/world.js';
         car.y = onRampHeight;
       }
 
-      // Visual Car Roll/Pitch + Spinning Wheels + Headlight/Brake/Nitro Effects
       car.group.position.set(car.x, car.y, car.z);
       car.group.rotation.y = car.heading;
       const pitchTilt = car.airborne ? T.MathUtils.clamp(-car.vy * 0.03, -0.25, 0.25) : -throttle * 0.025;
@@ -613,29 +911,28 @@ import { createWorld } from './src/world.js';
         world.spawnParticle(bx, car.y + 0.3, bz, -vx * 0.15, 0.5, -vz * 0.15, 0x38bdf8, 0.35, 0.55);
       }
 
-      // Sync player position with car & update Speedometer HUD
       player.x = car.x;
       player.z = car.z;
-      const kmh = Math.round(Math.abs(car.speed) * 4.2);
-      $('speed-val').textContent = kmh;
+      $('speed-val').textContent = Math.round(Math.abs(car.speed) * 4.2);
       $('nitro-pct').textContent = `${Math.round(car.nitro)}%`;
       $('nitro-bar').style.width = `${car.nitro}%`;
 
       sound.updateDriving(true, Math.min(1, Math.abs(car.speed) / 36), wantNitro, isDrifting);
       sound.updateFootstep(false, dt);
     } else {
-      // On-foot Walking (Outdoors or Inside Spacious Interior)
+      // On-Foot Walking with Corrected Camera-Relative Axes!
       const len = Math.hypot(fwdIn, strIn);
-      const moving = len > 0.08;
+      const moving = len > 0.06;
       sound.updateDriving(false, 0, false, false);
       sound.updateFootstep(moving, dt);
 
       if (moving) {
         const fw = fwdIn / Math.max(1, len);
         const sd = strIn / Math.max(1, len);
-        const dx = sd * Math.cos(camYaw) + fw * Math.sin(camYaw);
-        const dz = sd * Math.sin(camYaw) - fw * Math.cos(camYaw);
-        const walkSpeed = keys.shift ? 7.2 : 4.5;
+        // Camera forward = (-sin(camYaw), -cos(camYaw)); Camera right = (+cos(camYaw), -sin(camYaw))
+        const dx = sd * Math.cos(camYaw) - fw * Math.sin(camYaw);
+        const dz = -sd * Math.sin(camYaw) - fw * Math.cos(camYaw);
+        const walkSpeed = keys.shift ? 7.2 : 4.7;
         let nx = player.x + dx * walkSpeed * dt;
         let nz = player.z + dz * walkSpeed * dt;
 
@@ -670,10 +967,27 @@ import { createWorld } from './src/world.js';
       player.group.rotation.y = player.heading;
     }
 
-    // 3. Update Traffic & Auto-Dodging City Pedestrians (Always active outdoors!)
+    // Check Baku Burger Drive-Thru Lane proximity (Works inside Car OR on foot!)
+    if (!activeInterior) {
+      const dtPos = world.driveThru.driveThruPos;
+      const dDriveThru = Math.hypot(player.x - dtPos.x, player.z - dtPos.z);
+      const nowInLane = dDriveThru < 5.2;
+      if (nowInLane !== inDriveThru) {
+        inDriveThru = nowInLane;
+        $('drivethru-panel').classList.toggle('hidden', !inDriveThru);
+        if (inDriveThru && activeCar) {
+          say('Baku Burger Drive-Thru! Maşından düşmədən sifariş ver (1, 2, 3 və ya kliklə).');
+        }
+      }
+    } else if (inDriveThru) {
+      inDriveThru = false;
+      $('drivethru-panel').classList.add('hidden');
+    }
+
+    // Update Traffic & Auto-Dodging Pedestrians
     world.updateTrafficAndPedestrians(dt, elapsed, activeCar);
 
-    // 4. Collectibles Rotation & Pickup
+    // Collectibles
     if (!activeInterior) {
       for (const c of world.collectibles) {
         if (c.collected) continue;
@@ -700,7 +1014,7 @@ import { createWorld } from './src/world.js';
       }
     }
 
-    // 5. Find Nearest Interactable (Car / Door / Interior Item / NPC / Park)
+    // Nearest Interactable
     near = null;
     if (!activeCar) {
       let best = 999;
@@ -712,7 +1026,13 @@ import { createWorld } from './src/world.js';
             best = d;
           }
         }
-        $('place').textContent = activeInterior.key === 'home' ? 'Öz Evin (Daxili)' : activeInterior.key === 'shop' ? 'Supermarket (Daxili)' : 'Kafe Xəzər (Daxili)';
+        const intNames = {
+          home: 'Öz Evin (Daxili)',
+          shop: 'Supermarket (Daxili)',
+          cafe: 'Kafe Xəzər (Daxili)',
+          clothes: 'Paltar Dükanı (Daxili)',
+        };
+        $('place').textContent = intNames[activeInterior.key] || 'Daxili Məkan';
       } else {
         for (const car of world.cars) {
           const d = Math.hypot(player.x - car.x, player.z - car.z);
@@ -736,20 +1056,30 @@ import { createWorld } from './src/world.js';
           }
         }
         const inPark = Math.hypot(player.x - 18, player.z - 18) < 12;
-        $('place').textContent = near ? near.name.split(' — ')[0] : inPark ? 'Mərkəzi Park' : 'Şəhər Küçələri';
+        $('place').textContent = inDriveThru
+          ? 'Baku Burger · Drive-Thru'
+          : near
+            ? near.name.split(' — ')[0]
+            : inPark
+              ? 'Mərkəzi Park'
+              : 'Şəhər Küçələri';
       }
     } else {
-      $('place').textContent = activeCar.name;
+      $('place').textContent = inDriveThru ? 'Baku Burger · Drive-Thru' : activeCar.name;
     }
 
     const nearEl = $('near');
-    nearEl.classList.toggle('on', !!near && !activeCar);
+    nearEl.classList.toggle('on', !!near && !activeCar && !inDriveThru);
     nearEl.textContent = near ? `E — ${near.name}` : '';
     if (!activeCar) {
       $('action').textContent = near ? `${near.name.split(' (')[0]} (E)` : 'Qarşılıqlı əlaqə (E)';
+    } else if (inDriveThru) {
+      $('action').textContent = 'Burger Sifariş Et (E)';
+    } else {
+      $('action').textContent = 'Maşından düş (E)';
     }
 
-    // 6. Needs Decay
+    // Needs Decay
     if (needsTimer > 22) {
       needsTimer = 0;
       state.hunger = clamp100(state.hunger - 1.4);
@@ -758,9 +1088,15 @@ import { createWorld } from './src/world.js';
       save();
     }
 
-    // 7. Smooth Damped Camera Choreography
+    // Update Minimap (~20 fps)
+    if (mapTimer >= 0.05) {
+      mapTimer = 0;
+      drawMinimap();
+    }
+
+    // Smooth Damped Camera
     const targetX = activeCar ? activeCar.x : player.x;
-    const targetY = (activeCar ? activeCar.y + 1.15 : 1.45);
+    const targetY = activeCar ? activeCar.y + 1.15 : 1.45;
     const targetZ = activeCar ? activeCar.z : player.z;
     _targetPos.set(targetX, targetY, targetZ);
 
@@ -773,13 +1109,11 @@ import { createWorld } from './src/world.js';
       );
       desiredFov = 62;
     } else if (camMode === 2) {
-      // Classic GTA Top-Down angled camera
       const dist = activeCar ? 18 : 13;
       _desiredCamPos.set(targetX + Math.sin(camYaw) * 4, dist, targetZ + Math.cos(camYaw) * 9);
       desiredFov = 54;
     } else if (activeCar) {
-      // Smooth dynamic chase camera behind car + speed FOV boost
-      const followYaw = activeCar.heading + Math.PI + (camMode === 1 ? 0 : 0);
+      const followYaw = activeCar.heading + Math.PI;
       const spdRatio = Math.min(1, Math.abs(activeCar.speed) / 36);
       const dist = camMode === 1 ? 6.8 : 9.4 + spdRatio * 1.6;
       const height = camMode === 1 ? 2.5 : 3.7 + camPitch * 2.5;
@@ -813,11 +1147,9 @@ import { createWorld } from './src/world.js';
     camera.position.copy(camPos);
     camera.lookAt(camLook);
 
-    // Subtle sky/night exposure balancing
     renderer.toneMappingExposure = 1.08 + nightAmt * 0.12;
   }
 
-  // Software-WebGL Paced Render Loop
   let frameId = 0;
   function afterDraw(cb) {
     const gl = renderer.getContext();
@@ -864,8 +1196,9 @@ import { createWorld } from './src/world.js';
   }
 
   updateHud();
+  drawMinimap();
   loading.style.display = 'none';
-  say('Şəhərə xoş gəldin! Maşın sür, evlərin içinə gir və kəşf et.');
+  say('Şəhərə xoş gəldin! Taksi sür, Baku Burger-də sifariş ver və Paltar dükanına baş çək.');
   tick();
 
   if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
