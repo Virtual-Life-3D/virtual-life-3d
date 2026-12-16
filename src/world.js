@@ -6,6 +6,8 @@ export function createWorld(T, scene, tex, models, isSoftwareGl) {
     stdMat,
     addBox,
     addCyl,
+    addSphere,
+    makeGlowSprite,
     createCharacter,
     createRobot,
     createCar,
@@ -162,16 +164,16 @@ export function createWorld(T, scene, tex, models, isSoftwareGl) {
     return 'Novaterra Countryside';
   }
 
-  // === LIGHTING & SKY RIG ===
-  const hemiLight = new T.HemisphereLight(0xcbeeff, 0x5c7349, 0.9);
+  // === LIGHTING & GTA ATMOSPHERIC SKY RIG ===
+  const hemiLight = new T.HemisphereLight(0xcbeeff, 0x5c7349, 0.92);
   scene.add(hemiLight);
 
-  const sunLight = new T.DirectionalLight(0xfff3d6, 1.35);
+  const sunLight = new T.DirectionalLight(0xfff3d6, 1.38);
   sunLight.position.set(35, 55, 25);
   if (!isSoftwareGl) {
     sunLight.castShadow = true;
-    sunLight.shadow.mapSize.width = 2048;
-    sunLight.shadow.mapSize.height = 2048;
+    sunLight.shadow.mapSize.width = 1024;
+    sunLight.shadow.mapSize.height = 1024;
     sunLight.shadow.camera.near = 5;
     sunLight.shadow.camera.far = 210;
     const d = 76;
@@ -179,8 +181,8 @@ export function createWorld(T, scene, tex, models, isSoftwareGl) {
     sunLight.shadow.camera.right = d;
     sunLight.shadow.camera.top = d;
     sunLight.shadow.camera.bottom = -d;
-    sunLight.shadow.bias = -0.0004;
-    sunLight.shadow.normalBias = 0.025;
+    sunLight.shadow.bias = -0.00045;
+    sunLight.shadow.normalBias = 0.028;
   }
   scene.add(sunLight);
   scene.add(sunLight.target);
@@ -189,16 +191,65 @@ export function createWorld(T, scene, tex, models, isSoftwareGl) {
   moonLight.position.set(-30, 45, -25);
   scene.add(moonLight);
 
+  // GTA V Procedural Atmospheric Sky Dome (Zenith-to-Horizon + Sun Mie Scatter)
+  const skyUniforms = {
+    uZenith: { value: new T.Color(0x4a90d9) },
+    uHorizon: { value: new T.Color(0xbce0f7) },
+    uSunDir: { value: new T.Vector3(0.4, 0.7, -0.3).normalize() },
+    uSunCol: { value: new T.Color(0xffe6b3) },
+    uSunAmt: { value: 1.0 },
+  };
+  const skyDome = new T.Mesh(
+    new T.SphereGeometry(560, 20, 12),
+    new T.ShaderMaterial({
+      uniforms: skyUniforms,
+      side: T.BackSide,
+      depthWrite: false,
+      fog: false,
+      vertexShader: `
+        varying vec3 vDir;
+        void main() {
+          vDir = position;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: `
+        uniform vec3 uZenith;
+        uniform vec3 uHorizon;
+        uniform vec3 uSunDir;
+        uniform vec3 uSunCol;
+        uniform float uSunAmt;
+        varying vec3 vDir;
+        void main() {
+          vec3 d = normalize(vDir);
+          float h = clamp(d.y * 1.15, 0.0, 1.0);
+          vec3 col = mix(uHorizon, uZenith, pow(h, 0.52));
+          float sunDot = max(dot(d, normalize(uSunDir)), 0.0);
+          float halo = pow(sunDot, 12.0) * 0.42 * uSunAmt;
+          float core = pow(sunDot, 160.0) * 0.85 * uSunAmt;
+          col += uSunCol * (halo + core);
+          gl_FragColor = vec4(col, 1.0);
+        }
+      `,
+    })
+  );
+  skyDome.frustumCulled = false;
+  scene.add(skyDome);
+
   const sunDisc = new T.Mesh(
     new T.SphereGeometry(7.5, 16, 16),
-    new T.MeshBasicMaterial({ color: 0xfff1a8, fog: false })
+    new T.MeshBasicMaterial({ color: 0xfff6cc, fog: false })
   );
+  const sunCorona = makeGlowSprite(0xffd28a, 46, 0.65);
+  sunDisc.add(sunCorona);
   scene.add(sunDisc);
 
   const moonDisc = new T.Mesh(
     new T.SphereGeometry(5.0, 16, 16),
     new T.MeshBasicMaterial({ color: 0xe2e8f0, fog: false })
   );
+  const moonHalo = makeGlowSprite(0x93c5fd, 22, 0.25);
+  moonDisc.add(moonHalo);
   scene.add(moonDisc);
 
   const starCount = 460;
@@ -225,7 +276,14 @@ export function createWorld(T, scene, tex, models, isSoftwareGl) {
   ground.receiveShadow = true;
   scene.add(ground);
 
-  const oceanMat = new T.MeshStandardMaterial({ color: 0x1d7ea8, roughness: 0.14, metalness: 0.48 });
+  const oceanMat = new T.MeshStandardMaterial({
+    color: 0x177099,
+    roughness: 0.14,
+    metalness: 0.56,
+    bumpMap: tex.waterBump || null,
+    bumpScale: 0.14,
+    envMapIntensity: 1.35,
+  });
   const oceanEast = new T.Mesh(new T.PlaneGeometry(540, 2800), oceanMat);
   oceanEast.rotation.x = -Math.PI / 2;
   oceanEast.position.set(850, 0.02, 0);
@@ -247,7 +305,7 @@ export function createWorld(T, scene, tex, models, isSoftwareGl) {
   scene.add(bayWater);
 
   // === COUNTRY INTERSTATE HIGHWAYS CONNECTING MAINLAND CITIES ===
-  const roadMat = stdMat(0x3f464e, 0.85, 0.04, tex.asphalt);
+  const roadMat = stdMat(0x3a4048, 0.74, 0.06, tex.asphalt, { envMapIntensity: 0.55 });
   const sidewalkMat = stdMat(0xb6bcc2, 0.88, 0.04, tex.cobble);
   const stripeMat = stdMat(0xfbbf24, 0.65, 0.05);
   const whiteLineMat = stdMat(0xf1f5f9, 0.7, 0.05);
@@ -382,12 +440,13 @@ export function createWorld(T, scene, tex, models, isSoftwareGl) {
   const roadLen = 190;
   const roadW = 9.0;
 
+  const _stripeTransforms = [];
   for (const x of roadOffsets) {
     addBox(zCap.group, roadW + 3.2, 0.07, roadLen + 3.2, sidewalkMat, x, 0.015, 0, false);
     addBox(zCap.group, roadW, 0.04, roadLen, roadMat, x, 0.05, 0, false);
     for (let z = -88; z <= 88; z += 6.0) {
       if (roadOffsets.some((r) => Math.abs(z - r) < 5.5)) continue;
-      addBox(zCap.group, 0.18, 0.02, 2.5, stripeMat, x, 0.075, z, false);
+      _stripeTransforms.push([x, 0.075, z, 0]);
     }
   }
   for (const z of roadOffsets) {
@@ -395,8 +454,21 @@ export function createWorld(T, scene, tex, models, isSoftwareGl) {
     addBox(zCap.group, roadLen, 0.04, roadW, roadMat, 0, 0.052, z, false);
     for (let x = -88; x <= 88; x += 6.0) {
       if (roadOffsets.some((r) => Math.abs(x - r) < 5.5)) continue;
-      addBox(zCap.group, 2.5, 0.02, 0.18, stripeMat, x, 0.077, z, false);
+      _stripeTransforms.push([x, 0.077, z, Math.PI / 2]);
     }
+  }
+  if (_stripeTransforms.length > 0) {
+    const stripeInst = new T.InstancedMesh(new T.BoxGeometry(0.18, 0.02, 2.5), stripeMat, _stripeTransforms.length);
+    const _dummy = new T.Object3D();
+    _stripeTransforms.forEach(([sx, sy, sz, ry], idx) => {
+      _dummy.position.set(sx, sy, sz);
+      _dummy.rotation.set(0, ry, 0);
+      _dummy.updateMatrix();
+      stripeInst.setMatrixAt(idx, _dummy.matrix);
+    });
+    stripeInst.instanceMatrix.needsUpdate = true;
+    stripeInst.frustumCulled = false;
+    zCap.group.add(stripeInst);
   }
 
   for (let s = -3.2; s <= 3.2; s += 1.3) {
@@ -493,16 +565,30 @@ export function createWorld(T, scene, tex, models, isSoftwareGl) {
   addBox(zTrack.group, 2.6, 0.4, 24, stdMat(0xef4444, 0.7, 0.1), -168, 3.2, 10);
   zTrack.colliders.push({ minX: -172.5, maxX: -167.5, minZ: -3, maxZ: 23 });
 
-  const tireMat = stdMat(0x18181b, 0.9, 0.05);
-  const barrierMat = stdMat(0xef4444, 0.7, 0.1);
+  const tireMat = stdMat(0x18181b, 0.88, 0.06);
+  const barrierMat = stdMat(0xef4444, 0.65, 0.12);
+  const tireGeo = new T.CylinderGeometry(0.58, 0.58, 0.85, 12);
+  const blackTires = new T.InstancedMesh(tireGeo, tireMat, 18);
+  const redTires = new T.InstancedMesh(tireGeo, barrierMat, 18);
+  const _tireDummy = new T.Object3D();
   for (let i = 0; i < 36; i++) {
     const p = raceCurve.getPointAt(i / 36);
     const tn = raceCurve.getTangentAt(i / 36);
     const tx = p.x - tn.z * 7.8;
     const tz = p.z + tn.x * 7.8;
-    addCyl(zTrack.group, 0.58, 0.58, 0.85, 10, i % 2 === 0 ? tireMat : barrierMat, tx, 0.42, tz, false);
+    _tireDummy.position.set(tx, 0.42, tz);
+    _tireDummy.rotation.set(0, 0, 0);
+    _tireDummy.updateMatrix();
+    if (i % 2 === 0) blackTires.setMatrixAt(Math.floor(i / 2), _tireDummy.matrix);
+    else redTires.setMatrixAt(Math.floor(i / 2), _tireDummy.matrix);
     zTrack.colliders.push({ minX: tx - 0.6, maxX: tx + 0.6, minZ: tz - 0.6, maxZ: tz + 0.6 });
   }
+  blackTires.instanceMatrix.needsUpdate = true;
+  redTires.instanceMatrix.needsUpdate = true;
+  blackTires.frustumCulled = false;
+  redTires.frustumCulled = false;
+  zTrack.group.add(blackTires);
+  zTrack.group.add(redTires);
 
   const raceRivals = [
     { ...createCar({ color: 0x06b6d4, variant: 'f1', name: 'Cyan Apex F1', maxSpeed: 36 }), t: 0.068, lane: -2.4, baseSpeed: 0.05, speed: 0.05, lap: 1 },
@@ -541,35 +627,62 @@ export function createWorld(T, scene, tex, models, isSoftwareGl) {
   const repairGarages = [];
   const trees = [];
 
-  const poleMat = stdMat(0x27323d, 0.5, 0.7);
-  const barkMat = stdMat(0x63452d, 0.9, 0.02, tex.bark);
-  const oakLeafMat = stdMat(0x4b8f4c, 0.88, 0.02, tex.leaves);
-  const pineLeafMat = stdMat(0x2f6841, 0.9, 0.02, tex.leaves);
-  const cherryLeafMat = stdMat(0xf472b6, 0.85, 0.02);
+  const poleMat = stdMat(0x27323d, 0.45, 0.72);
+  const barkMat = stdMat(0x5c3e26, 0.92, 0.02, tex.bark);
+  const oakLeafMat = stdMat(0x468946, 0.86, 0.02, tex.leaves);
+  const pineLeafMat = stdMat(0x2b613c, 0.88, 0.02, tex.leaves);
+  const cherryLeafMat = stdMat(0xf48fb1, 0.84, 0.02);
+  const canopyClusterGeo = new T.DodecahedronGeometry(1.0, 1);
 
   function addVoxelTree(x, z, type = 'oak', s = 1, zone = zCap, baseY = null) {
     const tg = new T.Group();
     const y = baseY !== null ? baseY : getTerrainHeight(x, z);
     tg.position.set(x, y, z);
     tg.scale.setScalar(s);
+    tg.rotation.y = (x * 0.7 + z * 0.4) % (Math.PI * 2);
+
     if (type === 'pine') {
-      addBox(tg, 0.55, 2.0, 0.55, barkMat, 0, 1.0, 0);
-      addBox(tg, 2.8, 1.3, 2.8, pineLeafMat, 0, 2.4, 0);
-      addBox(tg, 2.0, 1.2, 2.0, pineLeafMat, 0, 3.6, 0);
-      addBox(tg, 1.1, 1.1, 1.1, pineLeafMat, 0, 4.7, 0);
+      addCyl(tg, 0.18, 0.34, 2.4, 8, barkMat, 0, 1.2, 0);
+      const tier1 = new T.Mesh(new T.ConeGeometry(1.75, 2.3, 9), pineLeafMat);
+      tier1.position.y = 2.65;
+      tier1.castShadow = !isSoftwareGl;
+      tg.add(tier1);
+      const tier2 = new T.Mesh(new T.ConeGeometry(1.32, 2.0, 9), pineLeafMat);
+      tier2.position.y = 3.85;
+      tg.add(tier2);
+      const tier3 = new T.Mesh(new T.ConeGeometry(0.82, 1.6, 8), pineLeafMat);
+      tier3.position.y = 4.95;
+      tg.add(tier3);
     } else {
       const lMat = type === 'cherry' ? cherryLeafMat : oakLeafMat;
-      addBox(tg, 0.62, 2.2, 0.62, barkMat, 0, 1.1, 0);
+      addCyl(tg, 0.2, 0.36, 2.5, 8, barkMat, 0, 1.25, 0);
+      const bL = addCyl(tg, 0.11, 0.16, 1.25, 6, barkMat, -0.35, 2.45, 0.1, false);
+      bL.rotation.z = 0.55;
+      const bR = addCyl(tg, 0.11, 0.16, 1.25, 6, barkMat, 0.35, 2.55, -0.1, false);
+      bR.rotation.z = -0.52;
+
       const crown = new T.Group();
-      crown.position.set(0, 2.9, 0);
-      addBox(crown, 2.8, 1.8, 2.8, lMat, 0, 0, 0);
-      addBox(crown, 1.9, 0.9, 1.9, lMat, 0, 1.15, 0);
+      crown.position.set(0, 3.25, 0);
+      const puffs = [
+        [0, 0.45, 0, 1.38, 1.08, 1.38],
+        [-0.85, -0.1, 0.35, 1.02, 0.88, 1.02],
+        [0.82, -0.05, -0.32, 1.05, 0.86, 1.05],
+        [0.15, 0.08, 0.82, 0.96, 0.84, 0.96],
+        [-0.25, 0.12, -0.8, 0.94, 0.82, 0.94],
+      ];
+      for (const [px, py, pz, sx, sy, sz] of puffs) {
+        const cm = new T.Mesh(canopyClusterGeo, lMat);
+        cm.position.set(px, py, pz);
+        cm.scale.set(sx, sy, sz);
+        cm.receiveShadow = true;
+        crown.add(cm);
+      }
       tg.add(crown);
       trees.push({ crown, phase: x * 0.3 + z * 0.2 });
     }
     zone.group.add(tg);
     // Solid collidable tree trunk!
-    zone.colliders.push({ minX: x - 0.55, maxX: x + 0.55, minZ: z - 0.55, maxZ: z + 0.55 });
+    zone.colliders.push({ minX: x - 0.5, maxX: x + 0.5, minZ: z - 0.5, maxZ: z + 0.5 });
   }
 
   function registerBuilding(cfg, interiorKind = null, interiorCoords = null, zone = zCap, yOffset = 0) {
@@ -797,22 +910,29 @@ export function createWorld(T, scene, tex, models, isSoftwareGl) {
   ].forEach(([lx, lz]) => {
     const lg = new T.Group();
     lg.position.set(lx, 0, lz);
-    addCyl(lg, 0.08, 0.12, 4.1, 8, poleMat, 0, 2.05, 0);
+    addCyl(lg, 0.075, 0.13, 4.35, 8, poleMat, 0, 2.17, 0);
+    const arm = addCyl(lg, 0.045, 0.06, 0.85, 6, poleMat, 0, 4.35, 0.35, false);
+    arm.rotation.x = 1.28;
+    addBox(lg, 0.36, 0.1, 0.56, poleMat, 0, 4.46, 0.72, false);
     const bulbMat = new T.MeshStandardMaterial({ color: 0xfff2c6, emissive: 0xffc663, emissiveIntensity: 0.1, roughness: 0.2 });
-    const bulb = new T.Mesh(new T.SphereGeometry(0.28, 10, 10), bulbMat);
-    bulb.position.set(0, 4.2, 0);
+    const bulb = new T.Mesh(new T.BoxGeometry(0.28, 0.06, 0.42), bulbMat);
+    bulb.position.set(0, 4.4, 0.74);
     lg.add(bulb);
-    const pool = new T.Mesh(new T.CircleGeometry(3.5, 16), new T.MeshBasicMaterial({ color: 0xffd27d, transparent: true, opacity: 0, depthWrite: false }));
+    const halo = makeGlowSprite(0xffd27d, 2.4, 0);
+    halo.position.set(0, 4.3, 0.74);
+    lg.add(halo);
+    const pool = new T.Mesh(new T.CircleGeometry(3.6, 16), new T.MeshBasicMaterial({ color: 0xffd27d, transparent: true, opacity: 0, depthWrite: false }));
     pool.rotation.x = -Math.PI / 2;
-    pool.position.y = 0.09;
+    pool.position.set(0, 0.09, 0.6);
     lg.add(pool);
     zCap.group.add(lg);
     zCap.colliders.push({ minX: lx - 0.32, maxX: lx + 0.32, minZ: lz - 0.32, maxZ: lz + 0.32 });
-    streetLamps.push({ bulbMat, poolMat: pool.material });
+    streetLamps.push({ bulbMat, poolMat: pool.material, haloMat: halo.material });
   });
-  for (const [px, pz] of [[-12, 0], [12, 0], [0, 14], [0, -14]]) {
-    const pl = new T.PointLight(0xffcb77, 0, 26, 1.7);
-    pl.position.set(px, 4.4, pz);
+  // Only 2 dynamic PointLights positioned near camera focus at night for crisp laptop FPS
+  for (let i = 0; i < 2; i++) {
+    const pl = new T.PointLight(0xffcb77, 0, 28, 1.65);
+    pl.position.set(i === 0 ? -12 : 12, 4.6, 0);
     scene.add(pl);
     lampLights.push(pl);
   }
@@ -823,7 +943,7 @@ export function createWorld(T, scene, tex, models, isSoftwareGl) {
     addBox(zCap.group, 6.4, 0.18, 6.4, groundMat, gx, 0.08, gz, false);
   }
   const stoneMat = stdMat(0x94a3b8, 0.85, 0.08, tex.cobble);
-  const waterMat = new T.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.12, metalness: 0.35, transparent: true, opacity: 0.85 });
+  const waterMat = new T.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.1, metalness: 0.4, bumpMap: tex.waterBump || null, bumpScale: 0.08, transparent: true, opacity: 0.86 });
   addCyl(zCap.group, 4.0, 4.3, 0.55, 18, stoneMat, 18, 0.35, 18);
   addCyl(zCap.group, 3.6, 3.6, 0.18, 18, waterMat, 18, 0.58, 18, false);
   addCyl(zCap.group, 0.7, 0.9, 1.8, 12, stoneMat, 18, 1.2, 18);
@@ -832,8 +952,8 @@ export function createWorld(T, scene, tex, models, isSoftwareGl) {
   zCap.colliders.push({ minX: 13.7, maxX: 22.3, minZ: 13.7, maxZ: 22.3 });
 
   const fountainDrops = [];
-  const dropGeo = new T.BoxGeometry(0.16, 0.24, 0.16);
-  const dropMat = new T.MeshBasicMaterial({ color: 0xbae6fd });
+  const dropGeo = new T.SphereGeometry(0.11, 6, 5);
+  const dropMat = new T.MeshBasicMaterial({ color: 0xdbf4ff });
   for (let i = 0; i < 24; i++) {
     const m = new T.Mesh(dropGeo, dropMat);
     zCap.group.add(m);
@@ -1201,6 +1321,8 @@ export function createWorld(T, scene, tex, models, isSoftwareGl) {
       nitro: 100,
       fuel: 100,
       health: 100,
+      wrecked: false,
+      hitCd: 0,
       occupied: false,
     });
   }
@@ -1333,19 +1455,29 @@ export function createWorld(T, scene, tex, models, isSoftwareGl) {
     npcs.push({ ...ch, name: d.name, role: d.role, homeX: d.x, homeZ: d.z, x: d.x, z: d.z, vx: 0, vz: 0, heading: idx * 1.1, walkAngle: idx * 1.4, turnTimer: 1 + (idx % 3), dodging: false });
   });
 
-  // === CLOUDS, SCENIC PLANES & BIRDS ===
+  // === CUMULUS CLOUDS, SCENIC PLANES & BIRDS ===
   const clouds = [];
-  const cloudMat = new T.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95, metalness: 0 });
-  for (let i = 0; i < 34; i++) {
+  const cloudMat = new T.MeshStandardMaterial({ color: 0xffffff, roughness: 0.94, metalness: 0 });
+  const cloudUnitGeo = new T.SphereGeometry(1, 9, 7);
+  for (let i = 0; i < 30; i++) {
     const cg = new T.Group();
-    const parts = 3 + (i % 3);
-    for (let p = 0; p < parts; p++) {
-      addBox(cg, 8.5 + (p % 2) * 4.5, 2.4 + (p === 1 ? 1.4 : 0), 5.6 + (p % 2) * 2.5, cloudMat, (p - 1) * 5.2, p === 1 ? 0.9 : 0, ((p % 2) - 0.5) * 2.0, false);
+    const puffs = [
+      [-4.6, -0.2, 0.4, 3.8, 2.0, 3.2],
+      [0, 0.9, 0, 5.2, 3.1, 4.0],
+      [4.5, 0.1, -0.5, 3.9, 2.1, 3.4],
+      [-1.8, 0.3, -2.2, 3.2, 2.0, 2.8],
+    ];
+    for (const [px, py, pz, sx, sy, sz] of puffs) {
+      const pm = new T.Mesh(cloudUnitGeo, cloudMat);
+      pm.position.set(px, py, pz);
+      pm.scale.set(sx, sy, sz);
+      cg.add(pm);
     }
     const cx = -780 + ((i * 173) % 1560);
-    const cy = 54 + (i % 5) * 6.5;
+    const cy = 58 + (i % 5) * 6.5;
     const cz = -740 + ((i * 197) % 1480);
     cg.position.set(cx, cy, cz);
+    cg.rotation.y = i * 0.9;
     scene.add(cg);
     clouds.push({ group: cg, speed: 1.8 + (i % 4) * 0.5 });
   }
@@ -1360,15 +1492,15 @@ export function createWorld(T, scene, tex, models, isSoftwareGl) {
   const birdMat = stdMat(0x1e293b, 0.8, 0.1);
   for (let i = 0; i < 10; i++) {
     const bg = new T.Group();
-    const wL = addBox(bg, 0.42, 0.05, 0.16, birdMat, -0.22, 0, 0, false);
-    const wR = addBox(bg, 0.42, 0.05, 0.16, birdMat, 0.22, 0, 0, false);
+    const wL = addBox(bg, 0.42, 0.04, 0.15, birdMat, -0.22, 0, 0, false);
+    const wR = addBox(bg, 0.42, 0.04, 0.15, birdMat, 0.22, 0, 0, false);
     scene.add(bg);
     birds.push({ group: bg, wL, wR, angle: i * 0.8, rad: 16 + (i % 3) * 6, y: 13 + (i % 4) * 2.0 });
   }
 
-  // === PARTICLE POOL + DRIFT TIRE SKID MARKS POOL ===
+  // === ORGANIC SPHERE PARTICLE POOL + DRIFT TIRE SKID MARKS POOL ===
   const particles = [];
-  const pGeo = new T.BoxGeometry(0.45, 0.45, 0.45);
+  const pGeo = new T.SphereGeometry(0.24, 6, 5);
   for (let i = 0; i < 130; i++) {
     const pm = new T.Mesh(pGeo, new T.MeshBasicMaterial({ color: 0xe2e8f0, transparent: true, opacity: 0, depthWrite: false }));
     pm.visible = false;
@@ -1381,7 +1513,7 @@ export function createWorld(T, scene, tex, models, isSoftwareGl) {
     pCursor = (pCursor + 1) % particles.length;
     p.mesh.position.set(x, y, z);
     p.mesh.material.color.setHex(color);
-    p.mesh.material.opacity = 0.75;
+    p.mesh.material.opacity = 0.78;
     p.mesh.scale.setScalar(scale);
     p.mesh.visible = true;
     p.vx = vx;
@@ -1469,11 +1601,16 @@ export function createWorld(T, scene, tex, models, isSoftwareGl) {
 
   // === ATMOSPHERE UPDATE ===
   const _skyColor = new T.Color();
+  const _zenithColor = new T.Color();
   const _fogColor = new T.Color();
   const _cMorning = new T.Color(0xf6b995);
-  const _cDay = new T.Color(0x88c8ec);
+  const _cDay = new T.Color(0xbce0f7);
+  const _cDayZenith = new T.Color(0x3b82d6);
+  const _cMorningZenith = new T.Color(0x3a5a99);
+  const _cEveningZenith = new T.Color(0x2d3266);
   const _cEvening = new T.Color(0xe6846e);
   const _cNight = new T.Color(0x0b1528);
+  const _cNightZenith = new T.Color(0x050a14);
   const _cSunDay = new T.Color(0xfff4d6);
   const _cSunWarm = new T.Color(0xff9e5e);
   const _cCloudDay = new T.Color(0xffffff);
@@ -1497,36 +1634,58 @@ export function createWorld(T, scene, tex, models, isSoftwareGl) {
     if (hour >= 5 && hour < 8.5) {
       const t = (hour - 5) / 3.5;
       _skyColor.copy(_cNight).lerp(_cMorning, Math.min(1, t * 1.4));
-      if (t > 0.5) _skyColor.lerp(_cDay, (t - 0.5) * 2);
+      _zenithColor.copy(_cNightZenith).lerp(_cMorningZenith, Math.min(1, t * 1.4));
+      if (t > 0.5) {
+        _skyColor.lerp(_cDay, (t - 0.5) * 2);
+        _zenithColor.lerp(_cDayZenith, (t - 0.5) * 2);
+      }
       cloudMat.color.copy(_cCloudNight).lerp(_cCloudWarm, Math.min(1, t * 1.5));
       if (t > 0.65) cloudMat.color.lerp(_cCloudDay, (t - 0.65) * 2.8);
     } else if (hour >= 8.5 && hour < 17) {
       _skyColor.copy(_cDay);
+      _zenithColor.copy(_cDayZenith);
       cloudMat.color.copy(_cCloudDay);
     } else if (hour >= 17 && hour < 20.5) {
       const t = (hour - 17) / 3.5;
       _skyColor.copy(_cDay).lerp(_cEvening, Math.min(1, t * 1.8));
-      if (t > 0.52) _skyColor.lerp(_cNight, (t - 0.52) * 2.1);
+      _zenithColor.copy(_cDayZenith).lerp(_cEveningZenith, Math.min(1, t * 1.8));
+      if (t > 0.52) {
+        _skyColor.lerp(_cNight, (t - 0.52) * 2.1);
+        _zenithColor.lerp(_cNightZenith, (t - 0.52) * 2.1);
+      }
       cloudMat.color.copy(_cCloudDay).lerp(_cCloudWarm, Math.min(1, t * 1.8));
       if (t > 0.55) cloudMat.color.lerp(_cCloudNight, (t - 0.55) * 2.2);
     } else {
       _skyColor.copy(_cNight);
+      _zenithColor.copy(_cNightZenith);
       cloudMat.color.copy(_cCloudNight);
     }
-
-    scene.background = _skyColor;
-    _fogColor.copy(_skyColor);
-    if (!scene.fog) scene.fog = new T.FogExp2(_fogColor.getHex(), 0.004);
-    scene.fog.density = flying ? 0.0018 : 0.0038;
-    scene.fog.color.copy(_fogColor);
 
     const daylight = T.MathUtils.clamp((sunY + 0.18) / 0.9, 0, 1);
     const nightAmt = 1 - daylight;
 
+    skyDome.position.set(camCenterX, 0, camCenterZ);
+    skyUniforms.uHorizon.value.copy(_skyColor);
+    skyUniforms.uZenith.value.copy(_zenithColor);
+    skyUniforms.uSunDir.value.set(sunX * 210, sunY * 165, -85).normalize();
+    skyUniforms.uSunCol.value.copy(_cSunWarm).lerp(_cSunDay, T.MathUtils.clamp(sunY * 1.6, 0, 1));
+    skyUniforms.uSunAmt.value = daylight;
+
+    scene.background = _skyColor;
+    _fogColor.copy(_skyColor);
+    if (!scene.fog) scene.fog = new T.FogExp2(_fogColor.getHex(), 0.0036);
+    scene.fog.density = flying ? 0.0016 : 0.0034;
+    scene.fog.color.copy(_fogColor);
+
+    if (tex.waterBump) {
+      tex.waterBump.offset.x = (elapsed * 0.025) % 1;
+      tex.waterBump.offset.y = (elapsed * 0.018) % 1;
+    }
+
     sunLight.position.set(camCenterX + sunX * 70, Math.max(8, sunY * 72), camCenterZ + 28);
     sunLight.target.position.set(camCenterX, 0, camCenterZ);
     sunLight.target.updateMatrixWorld();
-    sunLight.intensity = 0.08 + daylight * 1.38;
+    sunLight.intensity = 0.08 + daylight * 1.4;
     sunLight.color.copy(_cSunWarm).lerp(_cSunDay, T.MathUtils.clamp(sunY * 1.6, 0, 1));
 
     moonLight.position.set(camCenterX - sunX * 60, Math.max(15, -sunY * 65), camCenterZ - 24);
@@ -1535,6 +1694,7 @@ export function createWorld(T, scene, tex, models, isSoftwareGl) {
 
     sunDisc.position.set(camCenterX + sunX * 210, sunY * 165, camCenterZ - 85);
     sunDisc.visible = sunY > -0.15;
+    sunCorona.material.opacity = 0.35 + daylight * 0.38;
     moonDisc.position.set(camCenterX - sunX * 210, -sunY * 165, camCenterZ + 75);
     moonDisc.visible = -sunY > -0.15;
 
@@ -1546,17 +1706,56 @@ export function createWorld(T, scene, tex, models, isSoftwareGl) {
     for (const l of streetLamps) {
       l.bulbMat.emissiveIntensity = 0.1 + lampOn * 1.5;
       l.poolMat.opacity = lampOn * 0.24;
+      if (l.haloMat) l.haloMat.opacity = lampOn * 0.52;
     }
-    for (const pl of lampLights) pl.intensity = lampOn * 1.45;
+    if (lampLights.length >= 2) {
+      lampLights[0].position.set(camCenterX - 10, 4.6, camCenterZ);
+      lampLights[1].position.set(camCenterX + 10, 4.6, camCenterZ);
+      lampLights[0].intensity = lampOn * 1.35;
+      lampLights[1].intensity = lampOn * 1.35;
+    }
     for (const wm of winMats) wm.emissiveIntensity = 0.04 + lampOn * 0.95;
 
+    const hazardBlink = Math.sin(elapsed * 8.0) > 0;
     for (const c of cars) {
-      const lightsOn = c.occupied || lampOn > 0.2;
-      c.headlightMat.emissiveIntensity = lightsOn ? (0.45 + lampOn * 1.2) : 0.15;
-      c.beamMat.opacity = c.occupied ? (0.04 + lampOn * 0.16) : lampOn * 0.08;
+      if (c.hitCd > 0) c.hitCd = Math.max(0, c.hitCd - 0.016);
+      if (c.wrecked) {
+        c.headlightMatL.emissiveIntensity = 0;
+        c.headlightMatR.emissiveIntensity = 0;
+        c.beamMat.opacity = 0;
+        if (c.headGlowL) c.headGlowL.material.opacity = 0;
+        if (c.headGlowR) c.headGlowR.material.opacity = 0;
+        if (c.tailGlowL) c.tailGlowL.material.opacity = hazardBlink ? 0.52 : 0.06;
+        if (c.tailGlowR) c.tailGlowR.material.opacity = hazardBlink ? 0.52 : 0.06;
+        if (c.hazardMat) c.hazardMat.emissiveIntensity = hazardBlink ? 2.2 : 0.05;
+        if (Math.random() < 0.22 && Math.hypot(c.x - camCenterX, c.z - camCenterZ) < 120) {
+          const sy = Math.sin(c.heading);
+          const cy = Math.cos(c.heading);
+          spawnParticle(c.x + sy * 1.5, c.y + 0.95, c.z + cy * 1.5, (Math.random() - 0.5) * 0.4, 1.55, (Math.random() - 0.5) * 0.4, 0x26292e, 0.85, 0.88);
+        }
+      } else {
+        if (c.hazardMat) c.hazardMat.emissiveIntensity = 0;
+        const lightsOn = c.occupied || lampOn > 0.2;
+        const hlInt = lightsOn ? (0.45 + lampOn * 1.2) : 0.12;
+        const haloOp = lightsOn ? (0.16 + lampOn * 0.44) : 0;
+        if (c.headlightMatL) c.headlightMatL.emissiveIntensity = c.brokenHL ? 0 : hlInt;
+        if (c.headlightMatR) c.headlightMatR.emissiveIntensity = c.brokenHR ? 0 : hlInt;
+        if (c.headGlowL) c.headGlowL.material.opacity = c.brokenHL ? 0 : haloOp;
+        if (c.headGlowR) c.headGlowR.material.opacity = c.brokenHR ? 0 : haloOp;
+        const tailOp = c.occupied ? 0.35 + lampOn * 0.3 : lampOn * 0.25;
+        if (c.tailGlowL) c.tailGlowL.material.opacity = tailOp;
+        if (c.tailGlowR) c.tailGlowR.material.opacity = tailOp;
+        c.beamMat.opacity = (c.brokenHL && c.brokenHR) ? 0 : (c.occupied ? (0.04 + lampOn * 0.16) : lampOn * 0.08);
+      }
     }
     for (const tc of trafficCars) {
-      tc.headlightMat.emissiveIntensity = 0.4 + lampOn * 1.2;
+      const tcHl = 0.4 + lampOn * 1.2;
+      if (tc.headlightMatL) tc.headlightMatL.emissiveIntensity = tcHl;
+      if (tc.headlightMatR) tc.headlightMatR.emissiveIntensity = tcHl;
+      if (tc.headGlowL) tc.headGlowL.material.opacity = lampOn * 0.45;
+      if (tc.headGlowR) tc.headGlowR.material.opacity = lampOn * 0.45;
+      if (tc.tailGlowL) tc.tailGlowL.material.opacity = 0.18 + lampOn * 0.28;
+      if (tc.tailGlowR) tc.tailGlowR.material.opacity = 0.18 + lampOn * 0.28;
       tc.beamMat.opacity = lampOn * 0.12;
     }
 
@@ -1610,6 +1809,8 @@ export function createWorld(T, scene, tex, models, isSoftwareGl) {
 
     return nightAmt;
   }
+
+  const _activeVehicles = [];
 
   function updateTrafficAndPedestrians(dt, elapsed, playerCar, raceActive) {
     trafficPhase = (trafficPhase + dt) % 10;
@@ -1702,15 +1903,15 @@ export function createWorld(T, scene, tex, models, isSoftwareGl) {
       for (const w of kr.wheels) w.rotation.x += spd * 220 * dt;
     }
 
-    const activeVehicles = [];
+    _activeVehicles.length = 0;
     for (const c of cars) {
       if (Math.abs(c.speed) > 0.7 || c.occupied) {
-        activeVehicles.push({ x: c.x, z: c.z, vx: Math.sin(c.heading) * c.speed, vz: Math.cos(c.heading) * c.speed, speed: Math.abs(c.speed) });
+        _activeVehicles.push({ x: c.x, z: c.z, vx: Math.sin(c.heading) * c.speed, vz: Math.cos(c.heading) * c.speed, speed: Math.abs(c.speed) });
       }
     }
     for (const tc of trafficCars) {
       if (tc.curSpeed > 0.7) {
-        activeVehicles.push({ x: tc.x, z: tc.z, vx: Math.sin(tc.heading) * tc.curSpeed, vz: Math.cos(tc.heading) * tc.curSpeed, speed: tc.curSpeed });
+        _activeVehicles.push({ x: tc.x, z: tc.z, vx: Math.sin(tc.heading) * tc.curSpeed, vz: Math.cos(tc.heading) * tc.curSpeed, speed: tc.curSpeed });
       }
     }
 
@@ -1719,7 +1920,7 @@ export function createWorld(T, scene, tex, models, isSoftwareGl) {
       let dodgeX = 0;
       let dodgeZ = 0;
       let panic = false;
-      for (const v of activeVehicles) {
+      for (const v of _activeVehicles) {
         const rx = n.x - v.x;
         const rz = n.z - v.z;
         const dist = Math.hypot(rx, rz);
@@ -1848,6 +2049,7 @@ export function createWorld(T, scene, tex, models, isSoftwareGl) {
     taxiPickupBeacon,
     taxiDropoffBeacon,
     taxiPassengerNpc,
+    sunLight,
     roadOffsets,
     isWaterAt,
     getTerrainHeight,

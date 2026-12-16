@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="./style.css?v=16">
+  <link rel="stylesheet" href="./style.css?v=17">
   <title>Novaterra Open World 3D</title>
 </head>
 <body>
@@ -22,6 +22,7 @@
     </div>
   </div>
   <div id="fade"></div>
+  <div id="fx-overlay"></div>
 
   <main id="ui">
     <!-- Top Bar: Left Wallet + District/Weekday/Clock, Right Phone/Bag/Missions/Settings -->
@@ -386,6 +387,14 @@
             </div>
           </div>
           <div class="settings-row">
+            <span>Graphics Quality (Laptop FPS)</span>
+            <div class="seg-group">
+              <button type="button" class="seg-btn" data-quality="smooth">Smooth</button>
+              <button type="button" class="seg-btn" data-quality="balanced">Balanced</button>
+              <button type="button" class="seg-btn" data-quality="ultra">Ultra</button>
+            </div>
+          </div>
+          <div class="settings-row">
             <span>Render Distance (Zone Culling)</span>
             <div class="seg-group">
               <button type="button" class="seg-btn" data-render="155">Compact</button>
@@ -410,8 +419,8 @@
             <div><b>WASD / Arrows / Joystick</b><span>Walk, Run, Cycle, Sail Ship, Steer Car, or Bank Jet</span></div>
             <div><b>E / F</b><span>Enter Buildings (Auto 1st-Person), Ride Bike/Ship/Elevator, Fish, Gather, Permits</span></div>
             <div><b>P / I</b><span>Open Pocket Phone (ChatsApp & Passport) · Open Inventory Backpack</span></div>
-            <div><b>R or Left Shift</b><span>Toggle Sprint Mode · Nitro (Car) · Boost (Plane)</span></div>
-            <div><b>Space</b><span>Drift (Car/Kart) · Shoot Ball (Football) · Climb (Plane)</span></div>
+            <div><b>R or Left Shift</b><span>Toggle Sprint · Roadside Repair Totaled Car (R) · Nitro (Shift)</span></div>
+            <div><b>Space</b><span>Drift ONLY (Car/Kart) · Shoot Ball (Football) · Climb (Plane)</span></div>
             <div><b>Q / Z (Airplane)</b><span>Ascend / Descend Altitude (E in Air: Parachute)</span></div>
             <div><b>M / G</b><span>Missions & 15-City GPS · Switch Map Zoom (Local/Country)</span></div>
             <div><b>H / C / T</b><span>Horn / Bike Bell / Hide HUD · Camera View · Time +4h</span></div>
@@ -455,6 +464,6 @@
   <button type="button" id="hud-restore" class="hud-restore hidden">Show HUD (H)</button>
 
   <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/0.147.0/three.min.js"></script>
-  <script type="module" src="./game.js?v=16"></script>
+  <script type="module" src="./game.js?v=17"></script>
 </body>
 </html>

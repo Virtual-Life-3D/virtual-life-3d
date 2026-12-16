@@ -35,7 +35,7 @@ import { createWorld } from './src/world.js';
     antialias: !isSoftwareGl,
     powerPreference: 'high-performance',
   });
-  renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2));
+  renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 1.35));
   renderer.setSize(window.innerWidth, window.innerHeight);
   if ('outputColorSpace' in renderer && T.SRGBColorSpace) {
     renderer.outputColorSpace = T.SRGBColorSpace;
@@ -60,7 +60,7 @@ import { createWorld } from './src/world.js';
   if (tex.envMap) scene.environment = tex.envMap;
 
   const sound = new SoundEngine();
-  const models = createModelBuilders(T, tex);
+  const models = createModelBuilders(T, tex, isSoftwareGl);
   const world = createWorld(T, scene, tex, models, isSoftwareGl);
 
   const OUTFITS = [
@@ -118,6 +118,7 @@ import { createWorld } from './src/world.js';
     outfitIdx: 0,
     ownedOutfits: [0],
     gender: 'male',
+    quality: 'balanced',
     renderDist: 240,
     equippedItem: null,
     inv: { ...DEFAULT_INV },
@@ -137,7 +138,37 @@ import { createWorld } from './src/world.js';
     if (!Array.isArray(state.ownedOutfits)) state.ownedOutfits = [0];
     if (!Array.isArray(state.builtPlots)) state.builtPlots = [];
     if (!Array.isArray(state.pitchedTents)) state.pitchedTents = [];
+    if (!['smooth', 'balanced', 'ultra'].includes(state.quality)) state.quality = 'balanced';
   } catch (_) {}
+
+  let adaptiveDprCap = 2.0;
+  function getTargetPixelRatio(q) {
+    const raw = window.devicePixelRatio || 1;
+    if (isSoftwareGl) return 1;
+    if (q === 'smooth') return 1;
+    if (q === 'ultra') return Math.min(raw, 2, adaptiveDprCap);
+    return Math.min(raw, 1.35, adaptiveDprCap);
+  }
+
+  function applyGraphicsQuality(q) {
+    const preset = ['smooth', 'balanced', 'ultra'].includes(q) ? q : 'balanced';
+    renderer.setPixelRatio(getTargetPixelRatio(preset));
+    const useShadows = !isSoftwareGl && preset !== 'smooth';
+    renderer.shadowMap.enabled = useShadows;
+    if (world.sunLight) {
+      world.sunLight.castShadow = useShadows;
+      const sz = preset === 'ultra' ? 2048 : 1024;
+      if (world.sunLight.shadow.mapSize.width !== sz) {
+        world.sunLight.shadow.mapSize.width = sz;
+        world.sunLight.shadow.mapSize.height = sz;
+        if (world.sunLight.shadow.map) {
+          world.sunLight.shadow.map.dispose();
+          world.sunLight.shadow.map = null;
+        }
+      }
+    }
+  }
+  applyGraphicsQuality(state.quality);
 
   const player = models.createCharacter({
     gender: state.gender,
@@ -835,6 +866,9 @@ import { createWorld } from './src/world.js';
   function syncSettingsUI() {
     $('gen-male').classList.toggle('active', state.gender === 'male');
     $('gen-female').classList.toggle('active', state.gender === 'female');
+    document.querySelectorAll('[data-quality]').forEach((b) => {
+      b.classList.toggle('active', b.getAttribute('data-quality') === state.quality);
+    });
     document.querySelectorAll('[data-render]').forEach((b) => {
       b.classList.toggle('active', Number(b.getAttribute('data-render')) === state.renderDist);
     });
@@ -936,6 +970,19 @@ import { createWorld } from './src/world.js';
     });
   });
 
+  document.querySelectorAll('[data-quality]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      unlockAudioOnce();
+      state.quality = btn.getAttribute('data-quality') || 'balanced';
+      adaptiveDprCap = 2.0;
+      applyGraphicsQuality(state.quality);
+      syncSettingsUI();
+      save();
+      const names = { smooth: 'Smooth (High FPS)', balanced: 'Balanced', ultra: 'Ultra' };
+      say(`Graphics quality set to ${names[state.quality] || state.quality}`);
+    });
+  });
+
   document.querySelectorAll('[data-render]').forEach((btn) => {
     btn.addEventListener('click', () => {
       unlockAudioOnce();
@@ -956,6 +1003,7 @@ import { createWorld } from './src/world.js';
     player.parachuteGroup.visible = false;
     models.setCharacterPose(player, 'stand');
     if (activeInterior) {
+      if (activeInterior.zone) activeInterior.zone.group.visible = false;
       activeInterior = null;
       player.group.visible = true;
     }
@@ -1174,7 +1222,13 @@ import { createWorld } from './src/world.js';
     if (k === 'i') { toggleInventoryModal(); return; }
     if (k === 'm') { toggleMissionsModal(); return; }
     if (k === 'g') { toggleMapZoom(); return; }
-    if (k === 'r' && !activeCar && !activePlane && !activeBike && !activeShip) { toggleSprint(); return; }
+    if (k === 'r') {
+      if (activeCar && (activeCar.wrecked || activeCar.health < 99)) {
+        repairVehicleNow(activeCar, nearRepairGarage ? 35 : 45, nearRepairGarage ? 'MechBot Garage' : 'Roadside MechBot');
+        return;
+      }
+      if (!activeCar && !activePlane && !activeBike && !activeShip) { toggleSprint(); return; }
+    }
     if (k === 'escape') {
       const anySub = !['missions-modal', 'phone-modal', 'inventory-modal', 'airline-modal', 'cityhall-modal', 'clothes-panel', 'cinema-panel', 'npc-panel'].every((id) => $(id).classList.contains('hidden'));
       if (anySub) closeAllModals();
@@ -1348,6 +1402,8 @@ import { createWorld } from './src/world.js';
     sittingState = null;
     models.setCharacterPose(player, 'stand');
     transitionFade(() => {
+      if (activeInterior?.zone) activeInterior.zone.group.visible = false;
+      zone.group.visible = true;
       activeInterior = { key, zone, exitReturnPos: exitReturnPos.clone() };
       player.x = zone.spawnPos.x;
       player.z = zone.spawnPos.z;
@@ -1386,7 +1442,9 @@ import { createWorld } from './src/world.js';
     sittingState = null;
     models.setCharacterPose(player, 'stand');
     const ret = activeInterior.exitReturnPos;
+    const prevZone = activeInterior.zone;
     transitionFade(() => {
+      if (prevZone) prevZone.group.visible = false;
       activeInterior = null;
       player.x = ret.x;
       player.z = ret.z;
@@ -1617,14 +1675,7 @@ import { createWorld } from './src/world.js';
         return;
       }
       if (nearRepairGarage) {
-        if (activeCar.health >= 99) { say('Your vehicle is in mint condition!'); return; }
-        if (state.money < 35) { say('You need $35 for robot repair.'); return; }
-        state.money -= 35;
-        activeCar.health = 100;
-        sound.playRepair();
-        say('MechBot Garage repaired your vehicle to 100%!');
-        updateHud();
-        save();
+        repairVehicleNow(activeCar, 35, 'MechBot Garage');
         return;
       }
       if (nearRaceGrid && !raceState.active) {
@@ -1668,6 +1719,10 @@ import { createWorld } from './src/world.js';
       return;
     }
 
+    if (near.type === 'repair_wrecked') {
+      repairVehicleNow(near.car, 45, 'Roadside MechBot');
+      return;
+    }
     if (near.type === 'car') {
       entryAnim = { kind: 'car', vehicle: near.car, stage: 'walk', timer: 0 };
       return;
@@ -1696,6 +1751,7 @@ import { createWorld } from './src/world.js';
     }
     if (near.type === 'skyscraper_up') {
       transitionFade(() => {
+        if (activeInterior?.zone) activeInterior.zone.group.visible = false;
         activeInterior = null;
         player.group.visible = true;
         player.x = world.elevatorSystem.x;
@@ -1857,6 +1913,33 @@ import { createWorld } from './src/world.js';
     save();
   }
 
+  function repairVehicleNow(car, cost = 35, label = 'MechBot Garage') {
+    if (!car) return;
+    if (car.health >= 99 && !car.wrecked) {
+      say('Your vehicle is in mint condition!');
+      return;
+    }
+    if (state.money < cost) {
+      if (car.wrecked) {
+        car.wrecked = false;
+        car.health = 45;
+        sound.playRepair();
+        say('Emergency Roadside Tow restored starter power (45% HP)! Visit MechBot Garage later.');
+        updateHud();
+        save();
+        return;
+      }
+      say(`You need $${cost} for ${label} repair.`);
+      return;
+    }
+    state.money -= cost;
+    models.repairCar(car);
+    sound.playRepair();
+    say(`${label} restored chassis & engine to 100%!`);
+    updateHud();
+    save();
+  }
+
   function resolveRectColliders(x, z, radius, colliders) {
     let rx = x;
     let rz = z;
@@ -1877,27 +1960,112 @@ import { createWorld } from './src/world.js';
     return { x: rx, z: rz, hit };
   }
 
-  function resolveVehicleCollisions(car, x, z, radius = 1.85) {
+  function resolveVehicleCollisions(car, x, z, radius = 1.15) {
     let rx = x;
     let rz = z;
     let hit = false;
     const selfY = car ? (car.y || 0) : (player.y || 0);
-    const checkList = [...world.cars, ...world.trafficCars];
-    for (const other of checkList) {
-      if (!other || other === car) continue;
-      if (Math.abs((other.y || 0) - selfY) > 2.4) continue;
-      const dx = rx - other.x;
-      const dz = rz - other.z;
-      const minD = radius + (other.halfW ? Math.max(other.halfW, 1.4) : 1.55);
-      const d2 = dx * dx + dz * dz;
-      if (d2 < minD * minD && d2 > 0.0001) {
-        hit = true;
-        const d = Math.sqrt(d2);
-        rx = other.x + (dx / d) * minD;
-        rz = other.z + (dz / d) * minD;
+    for (let listIdx = 0; listIdx < 2; listIdx++) {
+      const arr = listIdx === 0 ? world.cars : world.trafficCars;
+      for (const other of arr) {
+        if (!other || other === car) continue;
+        if (Math.abs((other.y || 0) - selfY) > 2.4) continue;
+        const dx = rx - other.x;
+        const dz = rz - other.z;
+        const minD = radius + (other.halfW ? Math.min(other.halfW, 1.35) : 1.35);
+        const d2 = dx * dx + dz * dz;
+        if (d2 < minD * minD && d2 > 0.0001) {
+          hit = true;
+          const d = Math.sqrt(d2);
+          rx = other.x + (dx / d) * minD;
+          rz = other.z + (dz / d) * minD;
+        }
       }
     }
     return { x: rx, z: rz, hit };
+  }
+
+  // Oriented Front+Rear Capsule Collision: ignores grazing empty air near sides & computes true hit normal!
+  function resolveCarWorldCollision(car, nx, nz, heading, colliders) {
+    let rx = nx;
+    let rz = nz;
+    let hit = false;
+    let normX = 0;
+    let normZ = 0;
+    let hitWorldX = rx;
+    let hitWorldZ = rz;
+    let otherCar = null;
+
+    const probeR = Math.min((car.halfW || 1.0) * 0.80, 0.94);
+    const axleOff = Math.max(0.55, (car.halfL || 2.2) - probeR - 0.14);
+    const fX = Math.sin(heading);
+    const fZ = Math.cos(heading);
+    const selfY = car.y || 0;
+
+    for (let pass = 0; pass < 2; pass++) {
+      const sign = pass === 0 ? 1 : -1;
+      const px = rx + fX * axleOff * sign;
+      const pz = rz + fZ * axleOff * sign;
+
+      for (const b of colliders) {
+        const cx = T.MathUtils.clamp(px, b.minX, b.maxX);
+        const cz = T.MathUtils.clamp(pz, b.minZ, b.maxZ);
+        const dx = px - cx;
+        const dz = pz - cz;
+        const d2 = dx * dx + dz * dz;
+        if (d2 < probeR * probeR && d2 > 0.00001) {
+          hit = true;
+          const d = Math.sqrt(d2);
+          const nxNorm = dx / d;
+          const nzNorm = dz / d;
+          const push = probeR - d;
+          rx += nxNorm * push;
+          rz += nzNorm * push;
+          normX = nxNorm;
+          normZ = nzNorm;
+          hitWorldX = cx;
+          hitWorldZ = cz;
+        }
+      }
+
+      for (let listIdx = 0; listIdx < 2; listIdx++) {
+        const arr = listIdx === 0 ? world.cars : world.trafficCars;
+        for (const other of arr) {
+          if (!other || other === car) continue;
+          if (Math.abs((other.y || 0) - selfY) > 2.4) continue;
+          // Closest point along other car's spine
+          const oFx = Math.sin(other.heading || 0);
+          const oFz = Math.cos(other.heading || 0);
+          const oHalf = Math.max(0.45, (other.halfL || 2.1) - 0.85);
+          const oRad = Math.min((other.halfW || 1.0) * 0.82, 0.96);
+          const relX = px - other.x;
+          const relZ = pz - other.z;
+          const proj = T.MathUtils.clamp(relX * oFx + relZ * oFz, -oHalf, oHalf);
+          const ox = other.x + oFx * proj;
+          const oz = other.z + oFz * proj;
+          const dx = px - ox;
+          const dz = pz - oz;
+          const minD = probeR + oRad;
+          const d2 = dx * dx + dz * dz;
+          if (d2 < minD * minD && d2 > 0.0001) {
+            hit = true;
+            const d = Math.sqrt(d2);
+            const nxNorm = dx / d;
+            const nzNorm = dz / d;
+            const push = minD - d;
+            rx += nxNorm * push;
+            rz += nzNorm * push;
+            normX = nxNorm;
+            normZ = nzNorm;
+            hitWorldX = ox + nxNorm * oRad;
+            hitWorldZ = oz + nzNorm * oRad;
+            otherCar = other;
+          }
+        }
+      }
+    }
+
+    return { x: rx, z: rz, hit, normX, normZ, hitWorldX, hitWorldZ, otherCar };
   }
 
   // === DUAL-MODE GPS MAP RENDERER (LOCAL & 15-CITY COUNTRY OVERVIEW) ===
@@ -2106,7 +2274,12 @@ import { createWorld } from './src/world.js';
   const _targetPos = new T.Vector3();
   const _desiredCamPos = new T.Vector3();
   const clock = new T.Clock();
+  const fxOverlayEl = $('fx-overlay');
   let elapsed = 0;
+  let crashShake = 0;
+  let crashFlash = 0;
+  let fpsTime = 0;
+  let fpsFrames = 0;
 
   function step(dt) {
     elapsed += dt;
@@ -2114,6 +2287,22 @@ import { createWorld } from './src/world.js';
     mapTimer += dt;
     cullTimer += dt;
     if (sitRewardCd > 0) sitRewardCd -= dt;
+    if (crashShake > 0) crashShake = Math.max(0, crashShake - dt * 2.8);
+    if (crashFlash > 0) crashFlash = Math.max(0, crashFlash - dt * 2.5);
+
+    if (!isSoftwareGl && state.quality !== 'smooth') {
+      fpsTime += dt;
+      fpsFrames += 1;
+      if (fpsTime >= 3.0) {
+        const avgFps = fpsFrames / fpsTime;
+        if (avgFps < 28 && adaptiveDprCap > 1.0) {
+          adaptiveDprCap = 1.0;
+          applyGraphicsQuality(state.quality);
+        }
+        fpsTime = 0;
+        fpsFrames = 0;
+      }
+    }
 
     // Day/Night & Weekday Clock
     addGameHours(dt * 0.14);
@@ -2602,13 +2791,14 @@ import { createWorld } from './src/world.js';
       sound.updateFlight(true, Math.min(1, p.speed / p.maxSpeed), p.isJet);
       sound.updateFootstep(false, dt, false);
     } else if (activeCar && !activeInterior) {
-      // === DRIVING PHYSICS + REAL DRIFT SLIP & SKID MARKS + SOLID COLLISIONS ===
+      // === DRIVING PHYSICS + SPACE-ONLY DRIFT + ORIENTED GLANCING & CRASH DEFORMATION ===
       const car = activeCar;
-      const throttle = T.MathUtils.clamp(fwdIn, -1, 1);
+      const isWrecked = !!car.wrecked;
+      const throttle = isWrecked ? 0 : T.MathUtils.clamp(fwdIn, -1, 1);
       const steerInput = T.MathUtils.clamp(strIn, -1, 1);
       const handbrake = !!keys[' '] || touchFlags.drift;
       const hasFuel = car.fuel > 0.5;
-      const wantNitro = (!!keys.shift || touchFlags.nitro) && car.nitro > 4 && throttle > 0.1 && hasFuel;
+      const wantNitro = !isWrecked && (!!keys.shift || touchFlags.nitro) && car.nitro > 4 && throttle > 0.1 && hasFuel;
 
       if (Math.abs(throttle) > 0.1 && hasFuel) {
         car.fuel = Math.max(0, car.fuel - (0.32 + (wantNitro ? 0.85 : 0.22)) * dt);
@@ -2624,26 +2814,30 @@ import { createWorld } from './src/world.js';
         car.nitro = Math.min(100, car.nitro + 12 * dt);
       }
 
-      const healthFactor = car.health < 15 ? 0.45 : 1.0;
+      const healthFactor = isWrecked ? 0 : (car.health < 18 ? 0.52 : 1.0);
       const fuelFactor = hasFuel ? 1.0 : 0.30;
       const topSpd = car.maxSpeed * (wantNitro ? 1.42 : 1.0) * healthFactor * fuelFactor;
       const accel = (wantNitro ? 34 : 21) * healthFactor * fuelFactor;
 
-      if (Math.abs(throttle) > 0.05) {
+      if (isWrecked) {
+        car.speed *= Math.exp(-3.4 * dt);
+        if (Math.abs(car.speed) < 0.08) car.speed = 0;
+      } else if (Math.abs(throttle) > 0.05) {
         car.speed += throttle * accel * dt;
       } else {
         car.speed *= Math.exp(-2.6 * dt);
       }
       if (handbrake) car.speed *= Math.exp(-1.55 * dt);
-      car.speed = T.MathUtils.clamp(car.speed, -12, topSpd);
+      car.speed = T.MathUtils.clamp(car.speed, -12, Math.max(0, topSpd));
 
       const speedFactor = Math.min(1, Math.abs(car.speed) / 5.5);
       const dirSign = car.speed >= -0.1 ? 1 : -1;
-      const isDrifting = (handbrake || Math.abs(steerInput) > 0.72) && Math.abs(car.speed) > 9.5;
-      const turnRate = (isDrifting ? 3.25 : 2.15) * speedFactor * dirSign;
+      // STRICTLY Space-Only Drift! Normal left/right turns stay planted and clean.
+      const isDrifting = !isWrecked && handbrake && Math.abs(car.speed) > 7.5;
+      const turnRate = (isDrifting ? 3.2 : 2.15) * speedFactor * dirSign;
       car.heading += -steerInput * turnRate * dt;
 
-      // Lateral Drift Slip & Tail Yaw Kick
+      // Lateral Drift Slip & Tail Yaw Kick ONLY when Space is held
       const targetDrift = isDrifting ? -steerInput * 0.36 * dirSign : 0;
       car.driftAngle = T.MathUtils.damp(car.driftAngle || 0, targetDrift, 8, dt);
 
@@ -2653,28 +2847,118 @@ import { createWorld } from './src/world.js';
       const nx = T.MathUtils.clamp(car.x + vx * dt, -1080, 1080);
       const nz = T.MathUtils.clamp(car.z + vz * dt, -1080, 1080);
 
-      // Collide with nearby Zone Props/Buildings AND other Vehicles + Ocean Guard!
-      const colB = resolveRectColliders(nx, nz, 1.85, world.getCollidersNear(nx, nz));
-      const colV = resolveVehicleCollisions(car, colB.x, colB.z, 1.85);
-      if (!isWalkableLand(colV.x, colV.z)) {
-        car.speed *= -0.3;
+      // Oriented Dual-Probe Collision: smoothly grazes past objects without false stopping, crumples on true impact!
+      const col = resolveCarWorldCollision(car, nx, nz, moveHeading, world.getCollidersNear(nx, nz));
+      if (!isWalkableLand(col.x, col.z)) {
+        car.speed *= -0.35;
       } else {
-        if (colB.hit || colV.hit) {
-          if (Math.abs(car.speed) > 10 && !car._crashCd) {
-            car._crashCd = 0.55;
-            const dmg = Math.min(24, Math.round((Math.abs(car.speed) - 8) * 1.3));
-            car.health = Math.max(5, car.health - dmg);
-            sound.playCrash();
-            for (let s = 0; s < 5; s++) {
-              world.spawnParticle(car.x, car.y + 0.6, car.z, (Math.random() - 0.5) * 4, 2 + Math.random() * 2, (Math.random() - 0.5) * 4, 0xfbbf24, 0.35, 0.35);
+        if (col.hit && (col.normX !== 0 || col.normZ !== 0)) {
+          const dirX = Math.sin(moveHeading) * dirSign;
+          const dirZ = Math.cos(moveHeading) * dirSign;
+          const impactRatio = Math.abs(dirX * col.normX + dirZ * col.normZ);
+          const absSpd = Math.abs(car.speed);
+
+          if (impactRatio < 0.34) {
+            // Shallow wall/vehicle graze: glide smoothly past without braking to a stop!
+            car.speed *= 0.96;
+            if (absSpd > 7 && car.hitCd <= 0) {
+              car.hitCd = 0.22;
+              sound.playScrape();
+              for (let s = 0; s < 3; s++) {
+                world.spawnParticle(
+                  col.hitWorldX,
+                  car.y + 0.55,
+                  col.hitWorldZ,
+                  (Math.random() - 0.5) * 3 - vx * 0.12,
+                  1.5 + Math.random() * 2,
+                  (Math.random() - 0.5) * 3 - vz * 0.12,
+                  0xfbbf24,
+                  0.25,
+                  0.28
+                );
+              }
             }
-            if (car.health < 35) say('Vehicle damaged! Visit MechBot Repair Garage.');
+          } else {
+            // Real angled or head-on collision: crumple chassis vertices at exact local hit spot!
+            const impactSpeed = absSpd * (0.45 + impactRatio * 0.65);
+            if (impactSpeed > 4.2 && car.hitCd <= 0) {
+              car.hitCd = 0.28;
+              const vYaw = car.heading + (car.driftAngle || 0);
+              const cosY = Math.cos(vYaw);
+              const sinY = Math.sin(vYaw);
+              const dxW = col.hitWorldX - car.x;
+              const dzW = col.hitWorldZ - car.z;
+              const lx = dxW * cosY - dzW * sinY;
+              const lz = dxW * sinY + dzW * cosY;
+              const ly = (car.rideY || 0.6) + 0.35;
+              const strength = T.MathUtils.clamp((impactSpeed - 4.0) * 0.018, 0.10, 0.42);
+              models.deformCar(car, lx, ly, lz, strength, 1.85);
+
+              // Also dent the other parked/AI car if hit!
+              if (col.otherCar && col.otherCar.deformTargets && (col.otherCar.hitCd || 0) <= 0) {
+                col.otherCar.hitCd = 0.3;
+                const oYaw = col.otherCar.heading || 0;
+                const oCos = Math.cos(oYaw);
+                const oSin = Math.sin(oYaw);
+                const odx = col.hitWorldX - col.otherCar.x;
+                const odz = col.hitWorldZ - col.otherCar.z;
+                const olx = odx * oCos - odz * oSin;
+                const olz = odx * oSin + odz * oCos;
+                if ('health' in col.otherCar) {
+                  col.otherCar.health = Math.max(0, col.otherCar.health - Math.round(impactSpeed * 1.4));
+                  if (col.otherCar.health <= 0) col.otherCar.wrecked = true;
+                }
+                models.deformCar(col.otherCar, olx, (col.otherCar.rideY || 0.6) + 0.35, olz, strength * 0.85, 1.8);
+              }
+
+              const dmg = Math.min(42, Math.round((impactSpeed - 4.0) * 2.35 * (0.45 + impactRatio)));
+              car.health = Math.max(0, car.health - dmg);
+              const severity = T.MathUtils.clamp(impactSpeed / 28, 0.25, 1.0);
+              sound.playCrash(severity);
+              crashShake = Math.min(1.0, crashShake + severity * 0.82);
+              crashFlash = Math.min(1.0, 0.35 + severity * 0.65);
+
+              for (let s = 0; s < 8; s++) {
+                world.spawnParticle(
+                  col.hitWorldX,
+                  car.y + 0.65,
+                  col.hitWorldZ,
+                  (Math.random() - 0.5) * 6,
+                  2.2 + Math.random() * 3.2,
+                  (Math.random() - 0.5) * 6,
+                  s % 3 === 0 ? 0x334155 : 0xfbbf24,
+                  0.42,
+                  s % 3 === 0 ? 0.32 : 0.26
+                );
+              }
+
+              if (car.health <= 0 && !car.wrecked) {
+                car.wrecked = true;
+                car.health = 0;
+                sound.playEngineStall();
+                for (let s = 0; s < 10; s++) {
+                  world.spawnParticle(
+                    car.x + Math.sin(vYaw) * 1.4,
+                    car.y + 0.95,
+                    car.z + Math.cos(vYaw) * 1.4,
+                    (Math.random() - 0.5) * 1.6,
+                    1.6 + Math.random() * 1.8,
+                    (Math.random() - 0.5) * 1.6,
+                    0x1f242b,
+                    0.95,
+                    1.05
+                  );
+                }
+                say('Vehicle totaled! Engine stalled — press R for Roadside Repair ($45) or E to exit.');
+              } else if (car.health > 0 && car.health < 35) {
+                say('Heavy chassis damage! Visit MechBot Repair Garage.');
+              }
+            }
+            car.speed *= (-0.22 * impactRatio + (1 - impactRatio) * 0.45);
           }
-          car.speed *= 0.38;
         }
-        if (car._crashCd > 0) car._crashCd -= dt;
-        car.x = colV.x;
-        car.z = colV.z;
+        car.x = col.x;
+        car.z = col.z;
         car.y = surfaceHeightAt(car.x, car.z);
       }
 
@@ -2689,24 +2973,24 @@ import { createWorld } from './src/world.js';
       car.group.rotation.x = T.MathUtils.damp(car.group.rotation.x, slopePitch - throttle * 0.02, 10, dt);
       car.group.rotation.z = T.MathUtils.damp(car.group.rotation.z, steerInput * speedFactor * (isDrifting ? 0.08 : 0.045), 8, dt);
 
-      const targetSteer = isDrifting ? steerInput * 0.38 : -steerInput * 0.52; // counter-steer look during drift!
+      const targetSteer = isDrifting ? steerInput * 0.38 : -steerInput * 0.52; // counter-steer look during Space drift!
       car.steerAngle = T.MathUtils.damp(car.steerAngle, targetSteer, 10, dt);
       for (const fs of car.frontSteers) fs.rotation.y = car.steerAngle;
       for (const w of car.wheels) w.rotation.x += car.speed * dt * 2.2;
 
-      const braking = (throttle < -0.1 && car.speed > 1) || handbrake;
-      car.taillightMat.emissiveIntensity = braking ? 1.8 : 0.45;
+      const braking = !isWrecked && ((throttle < -0.1 && car.speed > 1) || handbrake);
+      car.taillightMat.emissiveIntensity = isWrecked ? 0.08 : (braking ? 1.85 : 0.45);
       car.flameMat.opacity = wantNitro ? (0.7 + Math.random() * 0.25) : 0;
       car.flameL.scale.setScalar(wantNitro ? 0.85 + Math.random() * 0.4 : 0.01);
       car.flameR.scale.setScalar(wantNitro ? 0.85 + Math.random() * 0.4 : 0.01);
 
-      if (car.health < 45 && Math.random() < 0.3) {
+      if (!isWrecked && car.health < 45 && Math.random() < 0.3) {
         const hx = car.x + Math.sin(visualYaw) * 1.6;
         const hz = car.z + Math.cos(visualYaw) * 1.6;
         world.spawnParticle(hx, car.y + 0.9, hz, 0, 1.5, 0, 0x475569, 0.55, 0.6);
       }
 
-      // Cool Drift Skid Marks + Thick Twin Tire Smoke + Sparks!
+      // Cool Drift Skid Marks + Thick Twin Tire Smoke + Sparks (ONLY when Space is held!)
       skidTimer += dt;
       if (isDrifting) {
         const rz = car.rearWheelZ ?? -1.35;
@@ -2758,7 +3042,7 @@ import { createWorld } from './src/world.js';
       $('car-hp-pct').textContent = `${Math.round(car.health)}%`;
       $('car-hp-bar').style.width = `${car.health}%`;
 
-      sound.updateDriving(true, Math.min(1, Math.abs(car.speed) / 36), wantNitro, isDrifting);
+      sound.updateDriving(!isWrecked, isWrecked ? 0 : Math.min(1, Math.abs(car.speed) / 36), wantNitro, isDrifting);
       sound.updateFootstep(false, dt, false);
     } else if (skydiving) {
       // === PARACHUTE SKYDIVING DESCENT ===
@@ -3034,7 +3318,12 @@ import { createWorld } from './src/world.js';
         }
         for (const car of world.cars) {
           const d = Math.hypot(player.x - car.x, player.z - car.z);
-          if (d < 3.4 && d < best) { near = { type: 'car', name: `Drive ${car.name}`, car }; best = d; }
+          if (d < 3.4 && d < best) {
+            near = car.wrecked
+              ? { type: 'repair_wrecked', name: `Roadside Repair ${car.name} ($45)`, car }
+              : { type: 'car', name: `Drive ${car.name}`, car };
+            best = d;
+          }
         }
         for (const rn of world.resourceNodes) {
           if (rn.cooldown > 0 || !rn.mesh.visible) continue;
@@ -3081,11 +3370,13 @@ import { createWorld } from './src/world.js';
     } else {
       $('place').textContent = inDriveThru
         ? 'ByteBurger Drive-Thru'
-        : nearFuelStation
-          ? 'VoltFuel Station'
-          : nearRepairGarage
-            ? 'MechBot Repair Bay'
-            : `${world.getDistrictName(activeCar.x, activeCar.z)} · ${activeCar.name}`;
+        : activeCar.wrecked
+          ? `TOTALED · ${activeCar.name}`
+          : nearFuelStation
+            ? 'VoltFuel Station'
+            : nearRepairGarage
+              ? 'MechBot Repair Bay'
+              : `${world.getDistrictName(activeCar.x, activeCar.z)} · ${activeCar.name}`;
     }
 
     const nearEl = $('near');
@@ -3093,15 +3384,17 @@ import { createWorld } from './src/world.js';
       ? 'Move or Press E — Stand Up'
       : near
         ? `E — ${near.name}`
-        : nearFuelStation
-          ? 'E — Refuel at VoltFuel ($20)'
-          : nearRepairGarage
-            ? 'E — Repair Vehicle at MechBot ($35)'
-            : nearRaceGrid
-              ? 'E — Start Nurburg 2-Lap Race'
-              : nearKartGrid
-                ? 'E — Start Apex 3-Lap Kart Race'
-                : '';
+        : activeCar?.wrecked
+          ? 'R — Roadside MechBot Repair ($45) · E — Exit Car'
+          : nearFuelStation
+            ? 'E — Refuel at VoltFuel ($20)'
+            : nearRepairGarage
+              ? 'E — Repair Vehicle at MechBot ($35)'
+              : nearRaceGrid
+                ? 'E — Start Nurburg 2-Lap Race'
+                : nearKartGrid
+                  ? 'E — Start Apex 3-Lap Kart Race'
+                  : '';
     nearEl.classList.toggle('on', !!promptMsg && !inDriveThru);
     nearEl.textContent = promptMsg;
 
@@ -3135,7 +3428,7 @@ import { createWorld } from './src/world.js';
       save();
     }
 
-    if (mapTimer >= 0.05) {
+    if (mapTimer >= 0.08) {
       mapTimer = 0;
       drawMinimap();
     }
@@ -3219,7 +3512,22 @@ import { createWorld } from './src/world.js';
       camera.updateProjectionMatrix();
     }
     camera.position.copy(camPos);
+    if (crashShake > 0.01) {
+      const sAmp = crashShake * 0.48;
+      camera.position.x += (Math.random() - 0.5) * sAmp;
+      camera.position.y += (Math.random() - 0.5) * sAmp * 0.7;
+      camera.position.z += (Math.random() - 0.5) * sAmp;
+    }
     camera.lookAt(camLook);
+
+    if (fxOverlayEl) {
+      const speedBlur = activeCar ? Math.max(0, (Math.abs(activeCar.speed) - 18) / 22) : (activePlane ? Math.max(0, (activePlane.speed - 25) / 35) : 0);
+      const vigOpacity = Math.min(0.85, speedBlur * 0.45 + crashFlash * 0.72);
+      fxOverlayEl.style.opacity = vigOpacity.toFixed(2);
+      fxOverlayEl.style.background = crashFlash > 0.05
+        ? `radial-gradient(circle at 50% 50%, rgba(0, 0, 0, 0) 48%, rgba(220, 38, 38, ${(crashFlash * 0.48).toFixed(2)}) 100%)`
+        : 'radial-gradient(circle at 50% 50%, rgba(0, 0, 0, 0) 54%, rgba(5, 10, 18, 0.55) 100%)';
+    }
 
     renderer.toneMappingExposure = 1.08 + nightAmt * 0.12;
   }
@@ -3257,7 +3565,7 @@ import { createWorld } from './src/world.js';
     camera.aspect = window.innerWidth / window.innerHeight;
     camera.updateProjectionMatrix();
     renderer.setSize(window.innerWidth, window.innerHeight);
-    renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2));
+    applyGraphicsQuality(state.quality);
   });
 
   window.addEventListener('beforeunload', () => {

@@ -167,9 +167,48 @@ export class SoundEngine {
     });
   }
 
-  playCrash() {
+  playCrash(severity = 0.6) {
     if (this.muted || !this.started || !this.ctx) return;
-    this._tone(110, 0.16, 'sawtooth', 0.075, 42);
+    const s = Math.max(0.25, Math.min(1.2, severity));
+    const ctx = this.ctx;
+    const t = ctx.currentTime;
+    // Deep chassis thud
+    this._tone(95 + (1 - s) * 25, 0.22 * s + 0.08, 'sawtooth', 0.085 * s, 32);
+    this._tone(165, 0.14, 'triangle', 0.055 * s, 54);
+    // Metallic sheet-metal crunch burst (filtered noise)
+    try {
+      const dur = 0.18 + s * 0.16;
+      const buf = ctx.createBuffer(1, Math.floor(ctx.sampleRate * dur), ctx.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let i = 0; i < data.length; i++) {
+        data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (data.length * 0.35));
+      }
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.value = 920 + s * 600;
+      bp.Q.value = 1.4;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.085 * s, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+      src.connect(bp);
+      bp.connect(g);
+      g.connect(ctx.destination);
+      src.start(t);
+    } catch (_) {}
+  }
+
+  playScrape() {
+    if (this.muted || !this.started || !this.ctx) return;
+    this._tone(340 + Math.random() * 140, 0.07, 'sawtooth', 0.022, 190);
+  }
+
+  playEngineStall() {
+    if (this.muted || !this.started || !this.ctx) return;
+    [120, 88, 62, 42].forEach((f, i) => {
+      setTimeout(() => this._tone(f, 0.11, 'sawtooth', 0.055, f * 0.55), i * 110);
+    });
   }
 
   playKick() {
