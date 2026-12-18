@@ -314,17 +314,37 @@ import { createWorld } from './src/world.js';
     $('equipped-chip').textContent = eqMeta ? `Tool: ${eqMeta.name}${ammoTxt}` : 'Tool: None';
     $('btn-fire').classList.toggle('hidden', !isWeaponEquipped());
 
-    // Wanted HUD
+    // Wanted HUD — Always show crisp 5-star badge prominently during dispatch & active chase!
     const wHud = $('wanted-hud');
     if (state.wanted > 0) {
       wHud.classList.remove('hidden');
-      $('wanted-stars').textContent = '★'.repeat(state.wanted) + '☆'.repeat(5 - state.wanted);
-      $('wanted-evade-txt').textContent = state.wanted >= 5
-        ? 'HELI PURSUIT · EVADE!'
-        : state.evadeProgress > 5 ? 'LOSING POLICE…' : 'POLICE PURSUIT';
-      $('wanted-evade-bar').style.width = `${Math.round(state.evadeProgress)}%`;
+      const blinkStar = (Math.floor(Date.now() * 0.004) % 2) === 0;
+      const filled = '★'.repeat(Math.min(5, Math.max(1, state.wanted)));
+      const empty = '☆'.repeat(Math.max(0, 5 - state.wanted));
+      $('wanted-stars').textContent = filled + empty;
+      $('wanted-stars').style.opacity = blinkStar ? '1' : '0.78';
+      const isBusting = bustTimer > 0.25 && arrestGraceTimer <= 0;
+      wHud.classList.toggle('busting', isBusting);
+      if (isBusting) {
+        const limit = activeCar ? 4.5 : 3.2;
+        const left = Math.max(0.1, limit - bustTimer);
+        $('wanted-evade-txt').textContent = `BUSTED IN ${left.toFixed(1)}s! ESCAPE!`;
+        $('wanted-evade-bar').style.width = `${Math.min(100, Math.round((bustTimer / limit) * 100))}%`;
+        $('wanted-evade-bar').style.background = '#facc15';
+      } else if (dispatchTimer > 0) {
+        $('wanted-evade-txt').textContent = `POLICE ALERTED (${Math.ceil(dispatchTimer)}s)`;
+        $('wanted-evade-bar').style.width = '15%';
+        $('wanted-evade-bar').style.background = '#fb923c';
+      } else {
+        $('wanted-evade-txt').textContent = state.wanted >= 5
+          ? 'TANK & HELI PURSUIT!'
+          : state.evadeProgress > 5 ? 'LOSING POLICE…' : 'POLICE PURSUIT';
+        $('wanted-evade-bar').style.width = `${Math.round(state.evadeProgress)}%`;
+        $('wanted-evade-bar').style.background = '#38bdf8';
+      }
     } else {
       wHud.classList.add('hidden');
+      wHud.classList.remove('busting');
     }
 
     // Companion HUD
@@ -424,6 +444,8 @@ import { createWorld } from './src/world.js';
   let activeInterior = null;
   let entryAnim = null;
   let dispatchTimer = 0;
+  let bustTimer = 0;
+  let arrestGraceTimer = 0;
   let lastCrimeCityId = 'capital';
   let activeCityId = 'capital';
   let nightLightsPrompted = false;
@@ -1293,7 +1315,11 @@ import { createWorld } from './src/world.js';
     state.evadeProgress = 0;
     state.charges = [];
     dispatchTimer = 0;
+    bustTimer = 0;
+    arrestGraceTimer = 9.0;
     state.hp = Math.max(90, state.hp);
+    const cm = $('court-modal');
+    if (cm) cm.classList.add('hidden');
     const ys = world.prisonComplex.yardSpawn;
     // Guarantee avatar renders properly outside State Prison!
     activeCar = null;
@@ -1357,6 +1383,7 @@ import { createWorld } from './src/world.js';
   }
 
   $('btn-live-map').onclick = () => { unlockAudioOnce(); toggleLiveMap(); };
+  if ($('minimap')) $('minimap').onclick = () => { unlockAudioOnce(); toggleLiveMap(); };
   $('btn-close-livemap').onclick = () => { unlockAudioOnce(); toggleLiveMap(); };
   $('btn-route-home').onclick = () => {
     unlockAudioOnce();
@@ -1384,9 +1411,12 @@ import { createWorld } from './src/world.js';
     if (!state.inPrison) return;
     releaseFromPrison(false);
   };
-  $('btn-court-serve').onclick = () => {
+  $('btn-court-serve').onclick = (e) => {
+    if (e) e.stopPropagation();
     unlockAudioOnce();
-    const sec = Number($('court-modal').dataset.sec || 15);
+    const cm = $('court-modal');
+    const sec = Number(cm?.dataset.sec || 15);
+    if (cm) cm.classList.add('hidden');
     state.prisonCount = (state.prisonCount || 0) + 1;
     resetInventoryOnArrest();
     if (lastCrimeCityId && state.cityCrimes[lastCrimeCityId]) delete state.cityCrimes[lastCrimeCityId];
@@ -1396,22 +1426,29 @@ import { createWorld } from './src/world.js';
     state.evadeProgress = 0;
     state.charges = [];
     dispatchTimer = 0;
+    bustTimer = 0;
+    arrestGraceTimer = 9.0;
     state.inPrison = true;
     state.prisonLeft = sec;
-    $('court-modal').classList.add('hidden');
-    const ys = world.prisonComplex.yardSpawn;
-    enterInterior('prison_block', ys);
+    try {
+      const ys = world.prisonComplex?.yardSpawn || new T.Vector3(-56, 0, 176);
+      enterInterior('prison_block', ys);
+    } catch (_) {}
     syncPassportUI();
     updateHud();
     save();
     say(`Booked into State Prison (Record #${state.prisonCount}) for ${sec}s! Money kept, items cleared.`);
   };
-  $('btn-court-skip').onclick = () => {
+  $('btn-court-skip').onclick = (e) => {
+    if (e) e.stopPropagation();
     unlockAudioOnce();
+    const cm = $('court-modal');
+    if (cm) cm.classList.add('hidden');
     state.prisonCount = (state.prisonCount || 0) + 1;
     resetInventoryOnArrest();
     if (lastCrimeCityId && state.cityCrimes[lastCrimeCityId]) delete state.cityCrimes[lastCrimeCityId];
-    $('court-modal').classList.add('hidden');
+    bustTimer = 0;
+    arrestGraceTimer = 9.0;
     releaseFromPrison(true);
   };
 
@@ -3228,6 +3265,8 @@ import { createWorld } from './src/world.js';
     for (const cop of world.policeOfficers) {
       if (!cop.dead && cop.cityId === cid) nearCop = Math.min(nearCop, Math.hypot(cop.x - player.x, cop.z - player.z));
     }
+    if (prev === 0) arrestGraceTimer = Math.max(arrestGraceTimer, 4.0);
+    else arrestGraceTimer = Math.max(arrestGraceTimer, 2.0);
     if (nearCop > 38 && prev === 0) {
       dispatchTimer = 4.5 + Math.random() * 2.5;
       say(`Crime reported in ${cityObj ? cityObj.name : cid} — Police dispatched soon!`);
@@ -3422,10 +3461,12 @@ import { createWorld } from './src/world.js';
       }
     }
 
+    if (arrestGraceTimer > 0) arrestGraceTimer = Math.max(0, arrestGraceTimer - dt);
     const wanted = (dispatchTimer > 0) ? 0 : state.wanted;
     let nearestDist = 999;
+    let beingPinnedByPolice = false;
 
-    // 2. City-Scoped Police Patrol Cruisers (RAMMING + Stay Inside Own City Territory!)
+    // 2. City-Scoped Police Patrol Cruisers (RAMMING + Fair Escape — NEVER instant arrest on bump!)
     for (const pc of world.policePatrols) {
       if (pc.shootCd > 0) pc.shootCd -= dt;
       if (pc.hitCd > 0) pc.hitCd = Math.max(0, pc.hitCd - dt);
@@ -3440,20 +3481,21 @@ import { createWorld } from './src/world.js';
         goalZ = tz;
         const d = Math.hypot(goalX - pc.x, goalZ - pc.z);
         nearestDist = Math.min(nearestDist, d);
-        // Slightly slower than average player cars (maxSpeed 44-48 vs 60-71!)
+        // Intentionally slower than average player cars (maxSpeed 44-48 vs 60-71!)
         targetSpd = d > 10 ? Math.min(pc.maxSpeed * 0.72, 20 + wanted * 2.5) : (d > 4.2 ? 12 : 0);
-        // Police ramming bump when close to player's car!
+        // Police ramming bump when close — gives brief grace so player can always escape!
         if (activeCar && d < 3.9 && pc.hitCd <= 0 && Math.abs(pc.speed) > 6) {
-          pc.hitCd = 1.4;
-          activeCar.health = Math.max(0, activeCar.health - 3);
-          crashShake = Math.min(0.6, crashShake + 0.35);
-          sound.playCrash(0.45);
+          pc.hitCd = 1.6;
+          arrestGraceTimer = Math.max(arrestGraceTimer, 2.8);
+          activeCar.health = Math.max(0, activeCar.health - 2.5);
+          crashShake = Math.min(0.55, crashShake + 0.3);
+          sound.playCrash(0.4);
           activeCar.x += Math.sin(pc.heading) * 1.1;
           activeCar.z += Math.cos(pc.heading) * 1.1;
         }
-        if (d < 4.8 && pxSpeed < 4.5 && $('court-modal').classList.contains('hidden') && !activePlane && !activeShip && !activeHeli) {
-          openCourtVerdict();
-          return;
+        // Only counts as pinned when police sit right beside a STOPPED car!
+        if (d < 4.4 && pxSpeed < 4.2 && !activePlane && !activeShip && !activeHeli) {
+          beingPinnedByPolice = true;
         }
       } else {
         const ang = elapsed * 0.18 + pc.patrolIdx * 2.1;
@@ -3539,9 +3581,8 @@ import { createWorld } from './src/world.js';
           cop.ll.rotation.x = sw;
           cop.lr.rotation.x = -sw;
         }
-        if (d < 2.2 && !activeCar && !activePlane && !activeHeli && !activeShip) {
-          openCourtVerdict();
-          return;
+        if (d < 2.3 && !activeCar && !activePlane && !activeHeli && !activeShip) {
+          beingPinnedByPolice = true;
         }
         if (d < 32 && cop.shootCd <= 0 && wanted >= 1) {
           cop.shootCd = 1.6;
@@ -3624,7 +3665,19 @@ import { createWorld } from './src/world.js';
       heli.group.visible = false;
     }
 
-    if (wanted > 0) {
+    if (wanted > 0 && !state.inPrison && !activeInterior && $('court-modal').classList.contains('hidden')) {
+      const bustLimit = activeCar ? 4.5 : 3.2;
+      if (beingPinnedByPolice && arrestGraceTimer <= 0) {
+        bustTimer += dt;
+        if (bustTimer >= bustLimit) {
+          bustTimer = 0;
+          openCourtVerdict();
+          return;
+        }
+      } else {
+        bustTimer = Math.max(0, bustTimer - dt * 3.0);
+      }
+
       const evadeRange = wanted >= 5 ? 56 : 36;
       if (activeInterior || activePlane || activeHeli || nearestDist > evadeRange) {
         state.evadeProgress = Math.min(100, state.evadeProgress + (activeInterior ? 26 : 16) * dt);
@@ -3633,12 +3686,16 @@ import { createWorld } from './src/world.js';
           state.wantedScore = 0;
           state.evadeProgress = 0;
           state.charges = [];
+          bustTimer = 0;
           say('Active chase lost! Stay low or leave this city.');
         }
       } else {
         state.evadeProgress = Math.max(0, state.evadeProgress - 8 * dt);
       }
       updateHud();
+    } else {
+      bustTimer = 0;
+      if (dispatchTimer > 0 && state.wanted > 0) updateHud();
     }
 
     const prox = T.MathUtils.clamp(1 - nearestDist / 60, 0, 1);

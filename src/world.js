@@ -548,11 +548,17 @@ export function createWorld(T, scene, tex, models, isSoftwareGl) {
     zCap.group.add(stripeInst);
   }
 
-  for (let s = -3.2; s <= 3.2; s += 1.3) {
-    addBox(zCap.group, 0.65, 0.02, 2.2, whiteLineMat, s, 0.08, -6.2, false);
-    addBox(zCap.group, 0.65, 0.02, 2.2, whiteLineMat, s, 0.08, 6.2, false);
-    addBox(zCap.group, 2.2, 0.02, 0.65, whiteLineMat, -6.2, 0.08, s, false);
-    addBox(zCap.group, 2.2, 0.02, 0.65, whiteLineMat, 6.2, 0.08, s, false);
+  // Dedicated zebra crosswalks at main Capital intersections for safe pedestrian crossings
+  const cwCenters = [-36, 0, 36];
+  for (const cx of cwCenters) {
+    for (const cz of cwCenters) {
+      for (let s = -3.2; s <= 3.2; s += 1.3) {
+        addBox(zCap.group, 0.65, 0.02, 2.1, whiteLineMat, cx + s, 0.08, cz - 6.0, false);
+        addBox(zCap.group, 0.65, 0.02, 2.1, whiteLineMat, cx + s, 0.08, cz + 6.0, false);
+        addBox(zCap.group, 2.1, 0.02, 0.65, whiteLineMat, cx - 6.0, 0.08, cz + s, false);
+        addBox(zCap.group, 2.1, 0.02, 0.65, whiteLineMat, cx + 6.0, 0.08, cz + s, false);
+      }
+    }
   }
 
   // Harbor Bridge & Emerald Port Island (x = 104..265)
@@ -1830,6 +1836,89 @@ export function createWorld(T, scene, tex, models, isSoftwareGl) {
   spawnBicycle(0xa855f7, 'Arena Sprint Bike', 6, 195, 0);
   spawnBicycle(0x06b6d4, 'Emerald Harbor Bike', 218, -8, Math.PI / 2);
 
+  // === AI CYCLISTS (Human riders pedaling along Capital bike lanes & outer park loop!) ===
+  const aiCyclists = [];
+  const bikePathDefs = [
+    [
+      { x: 5.8, z: -30 }, { x: 5.8, z: 30 }, { x: 30, z: 30 }, { x: 30, z: -30 },
+    ],
+    [
+      { x: -30, z: 5.8 }, { x: -5.8, z: 5.8 }, { x: -5.8, z: 30 }, { x: -30, z: 30 },
+    ],
+    [
+      { x: -66, z: -30 }, { x: -42, z: -30 }, { x: -42, z: 30 }, { x: -66, z: 30 },
+    ],
+    [
+      { x: 42, z: -30 }, { x: 66, z: -30 }, { x: 66, z: 30 }, { x: 42, z: 30 },
+    ],
+  ];
+  const cyclistPalette = [
+    { bike: 0xef4444, shirt: 0x0ea5e9, pants: 0x1e293b, gender: 'male' },
+    { bike: 0x10b981, shirt: 0xf43f5e, pants: 0x334155, gender: 'female' },
+    { bike: 0x3b82f6, shirt: 0xf59e0b, pants: 0x1e293b, gender: 'male' },
+    { bike: 0xa855f7, shirt: 0x22c55e, pants: 0x0f172a, gender: 'female' },
+    { bike: 0xf97316, shirt: 0x6366f1, pants: 0x1e293b, gender: 'male' },
+    { bike: 0x06b6d4, shirt: 0xec4899, pants: 0x334155, gender: 'female' },
+  ];
+  cyclistPalette.forEach((pal, idx) => {
+    const wps = bikePathDefs[idx % bikePathDefs.length];
+    const startIdx = idx % wps.length;
+    const sp = wps[startIdx];
+    const bike = createBicycle({ color: pal.bike, name: 'AI Rider Bike' });
+    const rider = createCharacter({
+      gender: pal.gender,
+      shirt: pal.shirt,
+      pants: pal.pants,
+      cap: pal.bike,
+    });
+    rider.group.position.set(0, 0.22, -0.05);
+    rider.al.rotation.x = -1.05;
+    rider.ar.rotation.x = -1.05;
+    bike.group.add(rider.group);
+    bike.group.position.set(sp.x, 0, sp.z);
+    zCap.group.add(bike.group);
+    aiCyclists.push({
+      ...bike,
+      rider,
+      wps,
+      targetIdx: (startIdx + 1) % wps.length,
+      x: sp.x,
+      z: sp.z,
+      heading: 0,
+      speed: 4.8 + (idx % 3) * 0.7,
+      phase: idx * 1.1,
+    });
+  });
+
+  // === BUS STOP COMMUTERS (Passengers waiting at stops who board/exit City Transit Buses!) ===
+  const busCommuters = [];
+  const commShirts = [0x3b82f6, 0x10b981, 0xf59e0b, 0xec4899, 0x6366f1, 0x14b8a6, 0xe11d48, 0x8b5cf6];
+  busStopSpots.slice(0, 4).forEach((bs, bi) => {
+    for (let k = 0; k < 2; k++) {
+      const offX = (k === 0 ? -0.95 : 0.95);
+      const cx = bs.x + Math.cos(bs.rotY) * offX;
+      const cz = bs.z + (bs.rotY === 0 ? -0.6 : 0.6);
+      const ch = createCharacter({
+        gender: (bi + k) % 2 === 0 ? 'female' : 'male',
+        shirt: commShirts[(bi * 2 + k) % commShirts.length],
+        pants: 0x1e293b,
+      });
+      ch.group.position.set(cx, 0, cz);
+      ch.group.rotation.y = bs.rotY;
+      scene.add(ch.group);
+      busCommuters.push({
+        char: ch,
+        stopX: bs.x,
+        stopZ: bs.z,
+        waitX: cx,
+        waitZ: cz,
+        rotY: bs.rotY,
+        boarded: false,
+        boardTimer: 0,
+      });
+    }
+  });
+
   // === DRIVEABLE SHIPS & YACHTS IN MARINA & ISLANDS ===
   const ships = [];
   function spawnShip(opts, x, z, rotY) {
@@ -2460,13 +2549,103 @@ export function createWorld(T, scene, tex, models, isSoftwareGl) {
 
     _activeVehicles.length = 0;
     for (const c of cars) {
-      if (Math.abs(c.speed) > 0.7 || c.occupied) {
-        _activeVehicles.push({ x: c.x, z: c.z, vx: Math.sin(c.heading) * c.speed, vz: Math.cos(c.heading) * c.speed, speed: Math.abs(c.speed) });
-      }
+      _activeVehicles.push({
+        x: c.x, z: c.z, heading: c.heading || 0,
+        vx: Math.sin(c.heading) * c.speed, vz: Math.cos(c.heading) * c.speed,
+        speed: Math.abs(c.speed),
+        hw: c.variant === 'bus' ? 1.5 : 1.28,
+        hl: c.variant === 'bus' ? 4.4 : 2.55,
+      });
     }
     for (const tc of trafficCars) {
-      if (tc.curSpeed > 0.7) {
-        _activeVehicles.push({ x: tc.x, z: tc.z, vx: Math.sin(tc.heading) * tc.curSpeed, vz: Math.cos(tc.heading) * tc.curSpeed, speed: tc.curSpeed });
+      _activeVehicles.push({
+        x: tc.x, z: tc.z, heading: tc.heading || 0,
+        vx: Math.sin(tc.heading) * tc.curSpeed, vz: Math.cos(tc.heading) * tc.curSpeed,
+        speed: tc.curSpeed,
+        hw: tc.isBus ? 1.5 : 1.28,
+        hl: tc.isBus ? 4.4 : 2.55,
+      });
+    }
+    for (const pc of policePatrols) {
+      _activeVehicles.push({
+        x: pc.x, z: pc.z, heading: pc.heading || 0,
+        vx: Math.sin(pc.heading) * pc.speed, vz: Math.cos(pc.heading) * pc.speed,
+        speed: Math.abs(pc.speed),
+        hw: 1.32, hl: 2.6,
+      });
+    }
+    if (noltTaxi && noltTaxi.active) {
+      _activeVehicles.push({
+        x: noltTaxi.x, z: noltTaxi.z, heading: noltTaxi.heading || 0,
+        vx: Math.sin(noltTaxi.heading) * (noltTaxi.speed || 0), vz: Math.cos(noltTaxi.heading) * (noltTaxi.speed || 0),
+        speed: Math.abs(noltTaxi.speed || 0),
+        hw: 1.28, hl: 2.55,
+      });
+    }
+
+    // Update AI Cyclists smoothly along Capital bike lanes!
+    for (const cy of aiCyclists) {
+      const wp = cy.wps[cy.targetIdx];
+      const dx = wp.x - cy.x;
+      const dz = wp.z - cy.z;
+      const dist = Math.hypot(dx, dz);
+      if (dist < 1.2) cy.targetIdx = (cy.targetIdx + 1) % cy.wps.length;
+      const desH = Math.atan2(dx, dz);
+      let diff = desH - cy.heading;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+      cy.heading += diff * Math.min(1, dt * 6);
+      cy.x += Math.sin(cy.heading) * cy.speed * dt;
+      cy.z += Math.cos(cy.heading) * cy.speed * dt;
+      cy.group.position.set(cy.x, 0, cy.z);
+      cy.group.rotation.y = cy.heading;
+      if (cy.wheels) for (const w of cy.wheels) w.rotation.x += cy.speed * dt * 2.8;
+      if (cy.rider) {
+        const ped = Math.sin(elapsed * 8.5 + cy.phase) * 0.45;
+        cy.rider.ll.rotation.x = -0.65 + ped;
+        cy.rider.lr.rotation.x = -0.65 - ped;
+      }
+    }
+
+    // Update Bus Stop Commuters (board & disembark when a City Transit Bus pauses!)
+    for (const cm of busCommuters) {
+      let busNear = null;
+      for (const tc of trafficCars) {
+        if (!tc.isBus) continue;
+        if (Math.hypot(tc.x - cm.stopX, tc.z - cm.stopZ) < 12 && tc.curSpeed < 3.5) {
+          busNear = tc;
+          break;
+        }
+      }
+      if (busNear && !cm.boarded) {
+        const dx = busNear.x - cm.char.group.position.x;
+        const dz = busNear.z - cm.char.group.position.z;
+        const d = Math.hypot(dx, dz);
+        if (d > 1.8) {
+          cm.char.group.position.x += (dx / d) * 2.1 * dt;
+          cm.char.group.position.z += (dz / d) * 2.1 * dt;
+          cm.char.group.rotation.y = Math.atan2(dx, dz);
+          const sw = Math.sin(elapsed * 9) * 0.42;
+          cm.char.ll.rotation.x = sw;
+          cm.char.lr.rotation.x = -sw;
+        } else {
+          cm.boarded = true;
+          cm.boardTimer = 7.0;
+          cm.char.group.visible = false;
+        }
+      } else if (cm.boarded) {
+        cm.boardTimer -= dt;
+        if (cm.boardTimer <= 0 && !busNear) {
+          cm.boarded = false;
+          cm.char.group.visible = true;
+          cm.char.group.position.set(cm.waitX, 0, cm.waitZ);
+          cm.char.group.rotation.y = cm.rotY;
+          cm.char.ll.rotation.x = 0;
+          cm.char.lr.rotation.x = 0;
+        }
+      } else {
+        cm.char.ll.rotation.x = 0;
+        cm.char.lr.rotation.x = 0;
       }
     }
 
@@ -2557,9 +2736,37 @@ export function createWorld(T, scene, tex, models, isSoftwareGl) {
           }
         }
       }
-      if (!blocked) { n.x = nextX; n.z = nextZ; }
+      // Solid oriented vehicle-vs-pedestrian collision separation — pedestrians NEVER pass through cars!
+      let finalX = nextX;
+      let finalZ = nextZ;
+      for (const v of _activeVehicles) {
+        const dx = finalX - v.x;
+        const dz = finalZ - v.z;
+        if (Math.abs(dx) > v.hl + 1.4 || Math.abs(dz) > v.hl + 1.4) continue;
+        const cosH = Math.cos(v.heading || 0);
+        const sinH = Math.sin(v.heading || 0);
+        // Project into vehicle local frame (localX = side, localZ = forward)
+        const lx = dx * cosH - dz * sinH;
+        const lz = dx * sinH + dz * cosH;
+        const padX = (v.hw || 1.28) + 0.42;
+        const padZ = (v.hl || 2.55) + 0.42;
+        if (Math.abs(lx) < padX && Math.abs(lz) < padZ) {
+          const pushX = padX - Math.abs(lx);
+          const pushZ = padZ - Math.abs(lz);
+          let nlx = lx;
+          let nlz = lz;
+          if (pushX < pushZ) nlx = lx >= 0 ? padX : -padX;
+          else nlz = lz >= 0 ? padZ : -padZ;
+          finalX = v.x + nlx * cosH + nlz * sinH;
+          finalZ = v.z - nlx * sinH + nlz * cosH;
+          blocked = true;
+        }
+      }
+      if (!blocked) { n.x = finalX; n.z = finalZ; }
       else {
-        n.walkAngle += Math.PI * 0.65;
+        n.x = finalX !== nextX ? finalX : n.x;
+        n.z = finalZ !== nextZ ? finalZ : n.z;
+        n.walkAngle += Math.PI * 0.55;
         // Gently nudge back toward safe home sidewalk if spawned near curb
         if (onAsphalt && !inPark) {
           n.x = T.MathUtils.lerp(n.x, n.homeX, 0.08);
@@ -2629,6 +2836,8 @@ export function createWorld(T, scene, tex, models, isSoftwareGl) {
     kartRivals,
     cars,
     bicycles,
+    aiCyclists,
+    busCommuters,
     ships,
     flyablePlanes,
     flyableHelis,

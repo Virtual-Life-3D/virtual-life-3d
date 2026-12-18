@@ -190,6 +190,19 @@ body > canvas {
   color: #7dd3fc;
 }
 
+.map-primary-btn {
+  background: rgba(6, 78, 59, 0.92);
+  border-color: rgba(52, 211, 153, 0.72);
+  color: #ecfdf5;
+}
+
+.map-primary-btn:hover,
+.map-primary-btn.active {
+  background: #059669;
+  border-color: #6ee7b7;
+  color: #ffffff;
+}
+
 /* Right-Top Stack: Compact GPS Map + 2x2 Vitals + Drive HUD (Zero overlap with bottom controls!) */
 .right-rail {
   position: fixed;
@@ -250,8 +263,10 @@ body > canvas {
   width: 166px;
   height: 138px;
   border-radius: 8px;
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.14);
   background: #0f1c28;
+  cursor: pointer;
+  pointer-events: auto;
 }
 
 .vitals-card {
@@ -1160,16 +1175,32 @@ body > canvas {
 .wanted-chip {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  border-color: rgba(239, 68, 68, 0.72);
-  color: #facc15;
-  background: rgba(24, 12, 18, 0.92);
+  gap: 10px;
+  padding: 7px 14px;
+  border: 2px solid rgba(250, 204, 21, 0.85);
+  color: #fef08a;
+  background: rgba(28, 12, 18, 0.96);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.55);
+}
+
+.wanted-chip.busting {
+  border-color: #ef4444;
+  background: rgba(127, 29, 29, 0.96);
+  color: #fee2e2;
+  animation: bustPulse 0.45s ease-in-out infinite alternate;
+}
+
+@keyframes bustPulse {
+  from { transform: scale(1); }
+  to { transform: scale(1.04); }
 }
 
 #wanted-stars {
-  font-size: 14px;
-  letter-spacing: 2px;
+  font-size: 19px;
+  line-height: 1;
+  letter-spacing: 3px;
   color: #facc15;
+  text-shadow: 0 0 8px rgba(250, 204, 21, 0.65);
 }
 
 .evade-track {
@@ -1327,9 +1358,15 @@ body > canvas {
   color: #fecaca;
 }
 
+.court-modal-top {
+  z-index: 120 !important;
+  pointer-events: auto !important;
+}
+
 /* Authentic Paper-Style Municipal Court Verdict Warrant */
 .court-paper {
   position: relative;
+  z-index: 2;
   width: min(510px, 94vw);
   background: linear-gradient(180deg, #faf4e6, #f1e6cf);
   color: #1c1917;
@@ -1337,6 +1374,7 @@ body > canvas {
   border-radius: 10px;
   padding: 24px 26px;
   box-shadow: 0 24px 54px rgba(0, 0, 0, 0.65);
+  pointer-events: auto;
 }
 
 .court-seal-bar {
@@ -1412,13 +1450,18 @@ body > canvas {
 }
 
 .court-actions {
+  position: relative;
+  z-index: 3;
   display: flex;
   flex-wrap: wrap;
   gap: 10px;
+  pointer-events: auto;
 }
 
 .court-actions button {
   flex: 1 1 180px;
+  cursor: pointer;
+  pointer-events: auto;
 }
 
 @media (max-height: 760px) and (min-width: 761px) {

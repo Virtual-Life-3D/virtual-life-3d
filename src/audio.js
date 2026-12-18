@@ -149,46 +149,105 @@ export class SoundEngine {
 
   _setupPoliceLoops() {
     const ctx = this.ctx;
+    // Soft, melodic lowpass-filtered dual-tone European/US police siren (zero harsh "diiiid" shriek!)
     this.sirenOsc = ctx.createOscillator();
-    this.sirenOsc.type = 'triangle';
-    this.sirenOsc.frequency.value = 680;
+    this.sirenOsc.type = 'sine';
+    this.sirenOsc.frequency.value = 460;
+    this.sirenHarm = ctx.createOscillator();
+    this.sirenHarm.type = 'triangle';
+    this.sirenHarm.frequency.value = 230;
+    this.sirenFilter = ctx.createBiquadFilter();
+    this.sirenFilter.type = 'lowpass';
+    this.sirenFilter.frequency.value = 680;
+    this.sirenFilter.Q.value = 0.7;
     this.sirenGain = ctx.createGain();
     this.sirenGain.gain.value = 0;
-    this.sirenOsc.connect(this.sirenGain);
+    this.sirenHarmGain = ctx.createGain();
+    this.sirenHarmGain.gain.value = 0.25;
+    this.sirenOsc.connect(this.sirenFilter);
+    this.sirenHarm.connect(this.sirenHarmGain);
+    this.sirenHarmGain.connect(this.sirenFilter);
+    this.sirenFilter.connect(this.sirenGain);
     this.sirenGain.connect(ctx.destination);
     this.sirenOsc.start();
+    this.sirenHarm.start();
 
     this.heliOsc = ctx.createOscillator();
-    this.heliOsc.type = 'sawtooth';
-    this.heliOsc.frequency.value = 26;
+    this.heliOsc.type = 'triangle';
+    this.heliOsc.frequency.value = 24;
     this.heliFilter = ctx.createBiquadFilter();
     this.heliFilter.type = 'lowpass';
-    this.heliFilter.frequency.value = 160;
+    this.heliFilter.frequency.value = 115;
     this.heliGain = ctx.createGain();
     this.heliGain.gain.value = 0;
     this.heliOsc.connect(this.heliFilter);
     this.heliFilter.connect(this.heliGain);
     this.heliGain.connect(ctx.destination);
     this.heliOsc.start();
+
+    if (typeof window !== 'undefined' && window.speechSynthesis) {
+      try {
+        this._cachedVoices = window.speechSynthesis.getVoices() || [];
+        if (typeof window.speechSynthesis.addEventListener === 'function') {
+          window.speechSynthesis.addEventListener('voiceschanged', () => {
+            try { this._cachedVoices = window.speechSynthesis.getVoices() || []; } catch (_) {}
+          });
+        }
+      } catch (_) {}
+    }
+  }
+
+  _pickNaturalVoice(preferFemale = false) {
+    if (typeof window === 'undefined' || !window.speechSynthesis) return null;
+    try {
+      const voices = (window.speechSynthesis.getVoices && window.speechSynthesis.getVoices().length)
+        ? window.speechSynthesis.getVoices()
+        : (this._cachedVoices || []);
+      const en = voices.filter((v) => /^en[-_]?/i.test(v.lang) && !/compact|espeak|festival|eloquence|robot/i.test(v.name));
+      if (!en.length) return null;
+      const score = (v) => {
+        let s = 0;
+        const n = v.name || '';
+        if (/natural|neural|online/i.test(n)) s += 50;
+        if (/google (us|uk) english/i.test(n)) s += 35;
+        if (/samantha|ava|allison|susan|karen|moira|aria|jenny|libby|sonia/i.test(n)) s += preferFemale ? 40 : 12;
+        if (/daniel|alex|oliver|tom|ryan|guy|davis|andrew|brian|george/i.test(n)) s += preferFemale ? 12 : 40;
+        if (/en[-_](US|GB|AU|CA)/i.test(v.lang)) s += 10;
+        if (!v.localService) s += 8;
+        return s;
+      };
+      en.sort((a, b) => score(b) - score(a));
+      return en[0] || null;
+    } catch (_) {
+      return null;
+    }
   }
 
   updatePoliceAudio(sirenActive, sirenProximity, heliActive, elapsed) {
     if (!this.started || !this.ctx || !this.sirenGain) return;
     const t = this.ctx.currentTime;
     if (this.muted || !sirenActive) {
-      this.sirenGain.gain.setTargetAtTime(0, t, 0.08);
+      this.sirenGain.gain.setTargetAtTime(0, t, 0.12);
     } else {
-      const freq = 640 + Math.sin(elapsed * 5.2) * 210;
-      this.sirenOsc.frequency.setTargetAtTime(freq, t, 0.03);
-      this.sirenGain.gain.setTargetAtTime(0.015 + sirenProximity * 0.036, t, 0.08);
+      // Melodic soft Hi-Lo siren (alternates smoothly between warm D5/G4 intervals, very low volume!)
+      const phase = (elapsed * 1.15) % 2;
+      const isHi = phase < 1;
+      const hiFreq = 523.25; // C5 warm
+      const loFreq = 392.00; // G4 warm
+      const wobble = Math.sin(elapsed * 2.4) * 6;
+      const targetFreq = (isHi ? hiFreq : loFreq) + wobble;
+      this.sirenOsc.frequency.setTargetAtTime(targetFreq, t, 0.065);
+      if (this.sirenHarm) this.sirenHarm.frequency.setTargetAtTime(targetFreq * 0.5, t, 0.065);
+      const gentleVol = 0.0055 + Math.max(0, Math.min(1, sirenProximity)) * 0.011;
+      this.sirenGain.gain.setTargetAtTime(gentleVol, t, 0.14);
     }
 
     if (this.muted || !heliActive) {
-      this.heliGain.gain.setTargetAtTime(0, t, 0.1);
+      this.heliGain.gain.setTargetAtTime(0, t, 0.12);
     } else {
-      const chop = 0.02 + Math.abs(Math.sin(elapsed * 18)) * 0.024;
-      this.heliOsc.frequency.setTargetAtTime(24 + Math.sin(elapsed * 3) * 2, t, 0.05);
-      this.heliGain.gain.setTargetAtTime(chop, t, 0.04);
+      const chop = 0.008 + Math.abs(Math.sin(elapsed * 14)) * 0.011;
+      this.heliOsc.frequency.setTargetAtTime(22 + Math.sin(elapsed * 2.2) * 1.5, t, 0.06);
+      this.heliGain.gain.setTargetAtTime(chop, t, 0.05);
     }
   }
 
@@ -196,14 +255,15 @@ export class SoundEngine {
     if (this.muted || !line || typeof window === 'undefined' || !window.speechSynthesis) return;
     try {
       const synth = window.speechSynthesis;
-      if (synth.speaking) synth.cancel();
+      if (synth.speaking) return;
       const utter = new SpeechSynthesisUtterance(line);
-      const voices = synth.getVoices ? synth.getVoices() : [];
-      const enVoice = voices.find((v) => /en[-_](US|GB|AU)/i.test(v.lang) && !/compact/i.test(v.name)) || voices.find((v) => /^en/i.test(v.lang));
-      if (enVoice) utter.voice = enVoice;
-      utter.rate = 1.04;
-      utter.pitch = this.radioStation % 2 === 0 ? 1.08 : 0.94;
-      utter.volume = 0.65;
+      const preferFemale = this.radioStation === 3 || this.radioStation === 4;
+      const best = this._pickNaturalVoice(preferFemale);
+      if (best) utter.voice = best;
+      utter.lang = best?.lang || 'en-US';
+      utter.rate = 0.96;
+      utter.pitch = preferFemale ? 1.02 : 0.96;
+      utter.volume = 0.48;
       this.djDuckTimer = Math.min(6.0, Math.max(2.6, line.length * 0.065));
       utter.onend = () => { this.djDuckTimer = 0; };
       utter.onerror = () => { this.djDuckTimer = 0; };
@@ -416,8 +476,8 @@ export class SoundEngine {
     this.engineFilter.frequency.setTargetAtTime(filtMin + this.smoothRpm * filtSpan, t, 0.06);
     this.engineGain.gain.setTargetAtTime((vol + this.smoothRpm * 0.022) * shiftDip * topSoften, t, 0.06);
 
-    const screechLevel = drifting && sr > 0.18 ? Math.min(0.034, sr * 0.04) : 0;
-    this.screechGain.gain.setTargetAtTime(screechLevel, t, 0.04);
+    const screechLevel = drifting && sr > 0.22 ? Math.min(0.016, sr * 0.02) : 0;
+    this.screechGain.gain.setTargetAtTime(screechLevel, t, 0.06);
   }
 
   updateFootstep(moving, dt, sprinting = false) {
@@ -481,8 +541,8 @@ export class SoundEngine {
 
   playHorn() {
     if (this.muted || !this.started || !this.ctx) return;
-    this._tone(340, 0.22, 'sawtooth', 0.052, 336);
-    this._tone(425, 0.22, 'sawtooth', 0.042, 420);
+    this._tone(311.1, 0.22, 'triangle', 0.036, 309);
+    this._tone(392.0, 0.22, 'triangle', 0.028, 390);
   }
 
   playCoin() {
@@ -637,15 +697,19 @@ export class SoundEngine {
   }
 
   speakPedestrian(line, pitch = 1.0) {
-    if (this.muted || !window.speechSynthesis) return;
+    if (this.muted || !line || typeof window === 'undefined' || !window.speechSynthesis) return;
     try {
-      if (window.speechSynthesis.speaking) return;
+      const synth = window.speechSynthesis;
+      if (synth.speaking) return;
       const u = new SpeechSynthesisUtterance(line);
-      u.lang = 'en-US';
-      u.rate = 1.02 + Math.random() * 0.1;
-      u.pitch = Math.max(0.75, Math.min(1.32, pitch));
-      u.volume = 0.65;
-      window.speechSynthesis.speak(u);
+      const preferFemale = pitch >= 1.04;
+      const best = this._pickNaturalVoice(preferFemale);
+      if (best) u.voice = best;
+      u.lang = best?.lang || 'en-US';
+      u.rate = 0.95 + Math.random() * 0.07;
+      u.pitch = Math.max(0.92, Math.min(1.08, 0.96 + (pitch - 1.0) * 0.35));
+      u.volume = 0.5;
+      synth.speak(u);
     } catch (_) {}
   }
 

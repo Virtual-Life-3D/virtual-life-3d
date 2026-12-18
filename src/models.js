@@ -101,20 +101,48 @@ export function createModelBuilders(T, tex, isSoftwareGl = false) {
   }
 
   function addExtrudedProfile(key, pts, width, bevel, mat, parent, x = 0, y = 0, z = 0, shadow = true, deformList = null) {
-    const baseGeo = getGeo(`ext|${key}|${width.toFixed(2)}|${deformList ? 'd' : 's'}`, () => {
-      const pList = deformList ? subdividePts(pts, 0.42) : pts;
+    const baseGeo = getGeo(`ext2|${key}|${width.toFixed(2)}|${bevel.toFixed(2)}|${deformList ? 'd' : 's'}`, () => {
+      const pList = deformList ? subdividePts(pts, 0.36) : pts;
       const sh = new T.Shape();
-      sh.moveTo(pList[0][0], pList[0][1]);
-      for (let i = 1; i < pList.length; i++) sh.lineTo(pList[i][0], pList[i][1]);
+      // Smooth rounded corner quadraticCurveTo interpolation — eliminates boxy/Cybertruck facets!
+      const n = pList.length;
+      const cornerPts = (i) => {
+        const prev = pList[(i - 1 + n) % n];
+        const curr = pList[i];
+        const next = pList[(i + 1) % n];
+        const dx1 = prev[0] - curr[0];
+        const dy1 = prev[1] - curr[1];
+        const dx2 = next[0] - curr[0];
+        const dy2 = next[1] - curr[1];
+        const l1 = Math.hypot(dx1, dy1) || 1;
+        const l2 = Math.hypot(dx2, dy2) || 1;
+        const rad = Math.min(0.24, l1 * 0.34, l2 * 0.34);
+        return {
+          inX: curr[0] + (dx1 / l1) * rad,
+          inY: curr[1] + (dy1 / l1) * rad,
+          cx: curr[0],
+          cy: curr[1],
+          outX: curr[0] + (dx2 / l2) * rad,
+          outY: curr[1] + (dy2 / l2) * rad,
+        };
+      };
+      const c0 = cornerPts(0);
+      sh.moveTo(c0.inX, c0.inY);
+      sh.quadraticCurveTo(c0.cx, c0.cy, c0.outX, c0.outY);
+      for (let i = 1; i < n; i++) {
+        const ci = cornerPts(i);
+        sh.lineTo(ci.inX, ci.inY);
+        sh.quadraticCurveTo(ci.cx, ci.cy, ci.outX, ci.outY);
+      }
       sh.closePath();
       const g = new T.ExtrudeGeometry(sh, {
         depth: width,
-        steps: deformList ? 8 : 3,
+        steps: deformList ? 10 : 4,
         bevelEnabled: bevel > 0,
-        bevelThickness: bevel,
-        bevelSize: bevel,
-        bevelSegments: 2,
-        curveSegments: 8,
+        bevelThickness: Math.max(bevel, 0.06),
+        bevelSize: Math.max(bevel, 0.055),
+        bevelSegments: 4,
+        curveSegments: 12,
       });
       g.translate(0, 0, -width / 2);
       g.rotateY(-Math.PI / 2); // x2d -> +Z front, y2d -> +Y up, depth -> X width
@@ -208,41 +236,47 @@ export function createModelBuilders(T, tex, isSoftwareGl = false) {
     const bodyGroup = new T.Group();
     g.add(bodyGroup);
 
-    // Sculpted anatomical torso (tapered chest-to-waist + rounded hips + shoulders)
+    // Sculpted anatomical torso (natural athletic V-taper + fitted jacket lapel + waist)
     const torso = new T.Group();
     torso.position.set(0, 1.12, 0);
     bodyGroup.add(torso);
 
-    const chest = addCyl(torso, 0.21, 0.165, 0.54, 14, mShirt, 0, 0.03, 0, true);
-    chest.scale.set(1.18, 1.0, 0.74);
-    const shoulders = addCapsule(torso, 0.115, 0.28, 6, 10, mShirt, 0, 0.26, 0, false);
+    const chest = addCyl(torso, 0.215, 0.16, 0.56, 16, mShirt, 0, 0.04, 0, true);
+    chest.scale.set(1.16, 1.0, 0.72);
+    const chestRound = addSphere(torso, 0.19, 14, 10, mShirt, 0, 0.18, 0.015, false);
+    chestRound.scale.set(1.22, 0.62, 0.72);
+    const shoulders = addCapsule(torso, 0.112, 0.3, 8, 12, mShirt, 0, 0.25, 0, false);
     shoulders.rotation.z = Math.PI / 2;
-    shoulders.scale.set(1.0, 1.0, 0.82);
+    shoulders.scale.set(1.0, 1.0, 0.78);
+    // Subtle front jacket seam / inner shirt neckline
+    addCapsule(torso, 0.055, 0.16, 5, 8, mCollar, 0, 0.21, 0.105, false).scale.set(0.9, 1.0, 0.5);
+    addBox(torso, 0.022, 0.44, 0.03, stdMat(0x1e293b, 0.5, 0.25), 0, -0.02, 0.135, false);
 
-    addCyl(torso, 0.175, 0.18, 0.12, 12, mPants, 0, -0.28, 0, false).scale.set(1.14, 1.0, 0.78);
-    addCyl(torso, 0.178, 0.178, 0.045, 12, stdMat(0x1e293b, 0.45, 0.35), 0, -0.23, 0, false).scale.set(1.16, 1.0, 0.8);
-    addCyl(torso, 0.105, 0.12, 0.06, 10, mCollar, 0, 0.31, 0.01, false);
+    addCyl(torso, 0.172, 0.184, 0.14, 14, mPants, 0, -0.28, 0, false).scale.set(1.12, 1.0, 0.76);
+    addCyl(torso, 0.176, 0.176, 0.045, 14, stdMat(0x1f2937, 0.4, 0.45), 0, -0.23, 0, false).scale.set(1.14, 1.0, 0.78);
+    addBox(torso, 0.055, 0.042, 0.024, stdMat(0xe2e8f0, 0.25, 0.8), 0, -0.23, 0.14, false);
+    addCyl(torso, 0.095, 0.125, 0.065, 12, mCollar, 0, 0.31, 0.01, false);
 
     if (backpack) {
       const pack = addCapsule(bodyGroup, 0.13, 0.24, 6, 10, stdMat(0xd97706, 0.72, 0.05), 0, 1.16, -0.17, false);
       pack.scale.set(1.25, 1.0, 0.7);
     }
 
-    // Neck & Realistic Oval Sculpted Head
-    addCyl(bodyGroup, 0.068, 0.078, 0.16, 10, mSkin, 0, 1.5, 0, false);
+    // Neck & Realistic Oval Sculpted Head with Cheekbones
+    addCyl(bodyGroup, 0.064, 0.076, 0.17, 12, mSkin, 0, 1.5, 0, false);
     const head = new T.Group();
     head.position.set(0, 1.72, 0);
     bodyGroup.add(head);
 
-    const cranium = addSphere(head, 0.165, 16, 14, mSkin, 0, 0.02, 0, true);
-    cranium.scale.set(0.92, 1.14, 0.98);
-    const jaw = addSphere(head, 0.12, 12, 10, mSkin, 0, -0.07, 0.02, false);
-    jaw.scale.set(0.94, 0.85, 0.95);
-    // Subtle nose bridge & ears
-    const nose = addCapsule(head, 0.022, 0.04, 4, 6, mSkin, 0, -0.01, 0.165, false);
-    nose.rotation.x = 0.25;
-    addSphere(head, 0.032, 8, 8, mSkin, -0.155, 0.0, -0.01, false).scale.set(0.55, 1.1, 0.85);
-    addSphere(head, 0.032, 8, 8, mSkin, 0.155, 0.0, -0.01, false).scale.set(0.55, 1.1, 0.85);
+    const cranium = addSphere(head, 0.162, 18, 16, mSkin, 0, 0.025, 0, true);
+    cranium.scale.set(0.9, 1.15, 0.96);
+    const jaw = addSphere(head, 0.114, 14, 12, mSkin, 0, -0.072, 0.025, false);
+    jaw.scale.set(0.88, 0.82, 0.92);
+    // Subtle nose bridge & contoured ears
+    const nose = addCapsule(head, 0.019, 0.042, 5, 8, mSkin, 0, -0.008, 0.162, false);
+    nose.rotation.x = 0.28;
+    addSphere(head, 0.028, 8, 8, mSkin, -0.148, 0.0, -0.01, false).scale.set(0.48, 1.12, 0.82);
+    addSphere(head, 0.028, 8, 8, mSkin, 0.148, 0.0, -0.01, false).scale.set(0.48, 1.12, 0.82);
 
     // Expressive rounded eyes, eyebrows & lips
     for (const ex of [-0.062, 0.062]) {
@@ -655,90 +689,107 @@ export function createModelBuilders(T, tex, isSoftwareGl = false) {
       addBox(chassisGroup, 2.22, 0.06, 0.16, carbon, 0, 0.36, 1.65, false);
       addBox(chassisGroup, 2.22, 0.06, 0.2, carbon, 0, 0.36, -1.62, false);
     } else if (isMcLaren || isKoenig) {
-      const profKey = isKoenig ? 'koenig_body' : 'mclaren_body';
+      const profKey = isKoenig ? 'koenig_body_v2' : 'mclaren_body_v2';
       addExtrudedProfile(profKey, [
-        [-2.24, 0.28], [-2.18, 0.76], [-1.35, 0.88], [-0.65, 1.18], [0.25, 1.16],
-        [1.15, 0.72], [2.15, 0.56], [2.32, 0.3], [2.18, 0.22], [-2.18, 0.22],
-      ], bodyW - 0.12, 0.08, paint, chassisGroup, 0, 0, 0, true, dList);
-      addExtrudedProfile('super_glass', [
-        [-1.08, 0.84], [-0.58, 1.19], [0.24, 1.17], [1.02, 0.75], [-1.08, 0.75],
-      ], bodyW - 0.38, 0.04, glass, chassisGroup, 0, 0, 0, false, dList);
-      addBox(chassisGroup, bodyW + 0.18, 0.07, 0.38, carbon, 0, 0.22, bodyL / 2 + 0.14, false);
-      addBox(chassisGroup, bodyW + 0.1, 0.14, 0.24, carbon, 0, 0.26, -bodyL / 2 - 0.04, false);
-      addBox(chassisGroup, bodyW + 0.14, 0.26, 1.15, carbon, 0, 0.54, -0.35, false);
+        [-2.28, 0.26], [-2.22, 0.62], [-1.96, 0.84], [-1.32, 0.92], [-0.72, 1.17],
+        [-0.12, 1.2], [0.42, 1.11], [1.06, 0.78], [1.72, 0.64], [2.24, 0.48],
+        [2.34, 0.28], [2.18, 0.2], [-2.18, 0.2],
+      ], bodyW - 0.16, 0.12, paint, chassisGroup, 0, 0, 0, true, dList);
+      addExtrudedProfile('super_glass_v2', [
+        [-1.12, 0.86], [-0.62, 1.2], [-0.08, 1.22], [0.38, 1.13], [1.02, 0.77], [-1.05, 0.76],
+      ], bodyW - 0.34, 0.07, glass, chassisGroup, 0, 0, 0, false, dList);
+      // Aerodynamic curved front fender haunches
+      addCapsule(chassisGroup, 0.24, 1.15, 6, 10, paint, -bodyW * 0.4, 0.56, 1.28, false).rotation.x = Math.PI / 2;
+      addCapsule(chassisGroup, 0.24, 1.15, 6, 10, paint, bodyW * 0.4, 0.56, 1.28, false).rotation.x = Math.PI / 2;
+      addCapsule(chassisGroup, 0.26, 1.25, 6, 10, paint, -bodyW * 0.42, 0.62, -1.25, false).rotation.x = Math.PI / 2;
+      addCapsule(chassisGroup, 0.26, 1.25, 6, 10, paint, bodyW * 0.42, 0.62, -1.25, false).rotation.x = Math.PI / 2;
+      addBox(chassisGroup, bodyW + 0.16, 0.06, 0.36, carbon, 0, 0.2, bodyL / 2 + 0.12, false);
+      addBox(chassisGroup, bodyW + 0.08, 0.14, 0.24, carbon, 0, 0.26, -bodyL / 2 - 0.04, false);
       if (isKoenig) {
-        addBox(chassisGroup, 0.1, 0.48, 0.2, carbon, -0.42, 0.98, -bodyL / 2 + 0.32, false);
-        addBox(chassisGroup, 0.1, 0.48, 0.2, carbon, 0.42, 0.98, -bodyL / 2 + 0.32, false);
-        addBox(chassisGroup, bodyW + 0.22, 0.08, 0.44, carbon, 0, 1.24, -bodyL / 2 + 0.28, false);
-        addBox(chassisGroup, 0.06, 0.32, 0.95, carbon, 0, 1.12, -1.2, false);
+        addBox(chassisGroup, 0.1, 0.46, 0.18, carbon, -0.44, 0.96, -bodyL / 2 + 0.34, false);
+        addBox(chassisGroup, 0.1, 0.46, 0.18, carbon, 0.44, 0.96, -bodyL / 2 + 0.34, false);
+        addBox(chassisGroup, bodyW + 0.18, 0.07, 0.4, carbon, 0, 1.22, -bodyL / 2 + 0.3, false);
       } else {
-        addBox(chassisGroup, 0.07, 0.24, 0.18, carbon, -0.68, 0.92, -bodyL / 2 + 0.24, false);
-        addBox(chassisGroup, 0.07, 0.24, 0.18, carbon, 0.68, 0.92, -bodyL / 2 + 0.24, false);
-        addBox(chassisGroup, bodyW + 0.08, 0.06, 0.32, carbon, 0, 1.05, -bodyL / 2 + 0.22, false);
+        addBox(chassisGroup, 0.07, 0.22, 0.16, carbon, -0.66, 0.9, -bodyL / 2 + 0.26, false);
+        addBox(chassisGroup, 0.07, 0.22, 0.16, carbon, 0.66, 0.9, -bodyL / 2 + 0.26, false);
+        addBox(chassisGroup, bodyW + 0.06, 0.05, 0.3, carbon, 0, 1.03, -bodyL / 2 + 0.24, false);
       }
     } else if (isG6x6) {
-      addExtrudedProfile('g6x6_body', [
-        [-2.75, 0.5], [-2.75, 1.38], [-0.72, 1.42], [-0.56, 2.02], [0.85, 2.02],
-        [1.18, 1.36], [2.62, 1.26], [2.74, 0.56], [2.6, 0.44], [-2.68, 0.44],
-      ], bodyW - 0.16, 0.06, paint, chassisGroup, 0, 0, 0, true, dList);
-      addBox(chassisGroup, bodyW - 0.08, 0.54, 1.72, glass, 0, 1.66, 0.2, false);
+      addExtrudedProfile('g6x6_body_v2', [
+        [-2.75, 0.5], [-2.72, 1.34], [-0.88, 1.38], [-0.56, 1.98], [0.68, 2.0],
+        [1.12, 1.38], [2.42, 1.24], [2.72, 0.96], [2.74, 0.56], [2.58, 0.44], [-2.66, 0.44],
+      ], bodyW - 0.18, 0.1, paint, chassisGroup, 0, 0, 0, true, dList);
+      addBox(chassisGroup, bodyW - 0.06, 0.52, 1.66, glass, 0, 1.64, 0.18, false);
       addCyl(chassisGroup, 0.44, 0.44, 0.3, 14, tireMat, 0, 1.42, -1.75, false).rotation.z = Math.PI / 2;
-      addBox(chassisGroup, bodyW * 0.78, 0.32, 0.16, chrome, 0, 0.74, bodyL / 2 + 0.16, false);
-      addBox(chassisGroup, 1.65, 0.11, 0.18, carbon, 0, 2.08, 0.85, false);
+      addBox(chassisGroup, bodyW * 0.78, 0.28, 0.16, chrome, 0, 0.74, bodyL / 2 + 0.16, false);
+      addBox(chassisGroup, 1.65, 0.1, 0.18, carbon, 0, 2.08, 0.85, false);
       addBox(chassisGroup, 1.5, 0.07, 0.1, headlightMatL, 0, 2.08, 0.92, false);
       for (const wz of [1.85, -0.55, -2.05]) {
-        addBox(chassisGroup, bodyW + 0.28, 0.16, 1.05, carbon, 0, 0.88, wz, false);
+        addCapsule(chassisGroup, 0.16, 0.85, 5, 8, carbon, -bodyW * 0.52, 0.86, wz, false).rotation.x = Math.PI / 2;
+        addCapsule(chassisGroup, 0.16, 0.85, 5, 8, carbon, bodyW * 0.52, 0.86, wz, false).rotation.x = Math.PI / 2;
       }
     } else if (isMonster) {
-      addExtrudedProfile('monster_cab', [
-        [-2.32, 0.92], [-2.28, 1.64], [-0.75, 1.68], [-0.45, 2.38], [0.75, 2.38],
-        [1.12, 1.68], [2.25, 1.56], [2.35, 0.96], [2.2, 0.88], [-2.2, 0.88],
-      ], bodyW - 0.14, 0.07, paint, chassisGroup, 0, 0, 0, true, dList);
-      addBox(chassisGroup, bodyW - 0.06, 0.54, 1.55, glass, 0, 1.98, 0.18, false);
-      addBox(chassisGroup, 1.42, 0.42, 3.55, carbon, 0, 0.72, 0, false);
+      addExtrudedProfile('monster_cab_v2', [
+        [-2.32, 0.92], [-2.28, 1.62], [-0.82, 1.66], [-0.46, 2.34], [0.68, 2.36],
+        [1.14, 1.68], [2.14, 1.52], [2.36, 1.24], [2.34, 0.96], [2.18, 0.88], [-2.18, 0.88],
+      ], bodyW - 0.16, 0.1, paint, chassisGroup, 0, 0, 0, true, dList);
+      addBox(chassisGroup, bodyW - 0.06, 0.52, 1.52, glass, 0, 1.98, 0.16, false);
+      addBox(chassisGroup, 1.42, 0.4, 3.55, carbon, 0, 0.72, 0, false);
       addCyl(chassisGroup, 0.085, 0.085, 1.4, 10, chrome, -0.82, 1.85, -0.95, false);
       addCyl(chassisGroup, 0.085, 0.085, 1.4, 10, chrome, 0.82, 1.85, -0.95, false);
-      addBox(chassisGroup, bodyW * 0.8, 0.3, 0.2, chrome, 0, 1.15, bodyL / 2 + 0.14, false);
+      addBox(chassisGroup, bodyW * 0.8, 0.28, 0.18, chrome, 0, 1.15, bodyL / 2 + 0.14, false);
     } else if (isJeep) {
-      addExtrudedProfile('jeep_hull', [
-        [-2.08, 0.46], [-2.08, 1.14], [1.05, 1.14], [2.04, 1.06], [2.12, 0.54], [2.0, 0.44], [-2.0, 0.44],
-      ], bodyW - 0.12, 0.06, paint, chassisGroup, 0, 0, 0, true, dList);
-      addBox(chassisGroup, bodyW - 0.28, 0.09, 2.1, paint, 0, 1.76, -0.15, false);
+      addExtrudedProfile('jeep_hull_v2', [
+        [-2.08, 0.46], [-2.06, 1.1], [1.05, 1.12], [1.96, 1.02], [2.12, 0.78], [2.12, 0.52], [2.0, 0.44], [-2.0, 0.44],
+      ], bodyW - 0.14, 0.1, paint, chassisGroup, 0, 0, 0, true, dList);
+      addBox(chassisGroup, bodyW - 0.28, 0.08, 2.05, paint, 0, 1.74, -0.15, false);
       for (const px of [-0.8, 0.8]) {
-        addCyl(chassisGroup, 0.055, 0.055, 0.65, 8, carbon, px, 1.44, 0.75, false);
-        addCyl(chassisGroup, 0.055, 0.055, 0.65, 8, carbon, px, 1.44, -1.02, false);
+        addCyl(chassisGroup, 0.052, 0.052, 0.65, 8, carbon, px, 1.44, 0.75, false);
+        addCyl(chassisGroup, 0.052, 0.052, 0.65, 8, carbon, px, 1.44, -1.02, false);
       }
-      addBox(chassisGroup, bodyW - 0.3, 0.56, 0.08, glass, 0, 1.44, 0.78, false).rotation.x = -0.18;
+      addBox(chassisGroup, bodyW - 0.3, 0.56, 0.08, glass, 0, 1.44, 0.78, false).rotation.x = -0.22;
       addCyl(chassisGroup, 0.42, 0.42, 0.24, 14, tireMat, 0, 0.85, -bodyL / 2 - 0.16, false).rotation.x = Math.PI / 2;
     } else if (isSUV) {
-      addExtrudedProfile('suv_body', [
-        [-2.16, 0.38], [-2.12, 1.24], [-1.72, 1.72], [0.58, 1.74],
-        [1.12, 1.18], [2.08, 1.04], [2.2, 0.48], [2.08, 0.36], [-2.08, 0.36],
-      ], bodyW - 0.12, 0.08, paint, chassisGroup, 0, 0, 0, true, dList);
-      addExtrudedProfile('suv_glass', [
-        [-1.82, 1.18], [-1.52, 1.66], [0.5, 1.68], [0.98, 1.18], [-1.82, 1.18],
-      ], bodyW - 0.04, 0.02, glass, chassisGroup, 0, 0, 0, false, dList);
-      addCyl(chassisGroup, 0.035, 0.035, 2.0, 6, chrome, -0.74, 1.84, -0.45, false).rotation.x = Math.PI / 2;
-      addCyl(chassisGroup, 0.035, 0.035, 2.0, 6, chrome, 0.74, 1.84, -0.45, false).rotation.x = Math.PI / 2;
+      addExtrudedProfile('suv_body_v2', [
+        [-2.18, 0.38], [-2.12, 1.06], [-1.86, 1.56], [-1.25, 1.72], [0.22, 1.74],
+        [0.68, 1.62], [1.14, 1.16], [1.88, 1.02], [2.18, 0.74], [2.2, 0.46], [2.06, 0.35], [-2.06, 0.35],
+      ], bodyW - 0.16, 0.12, paint, chassisGroup, 0, 0, 0, true, dList);
+      addExtrudedProfile('suv_glass_v2', [
+        [-1.82, 1.18], [-1.52, 1.66], [0.46, 1.68], [0.98, 1.18], [-1.82, 1.18],
+      ], bodyW - 0.06, 0.06, glass, chassisGroup, 0, 0, 0, false, dList);
+      addCapsule(chassisGroup, 0.14, 0.88, 5, 8, paint, -bodyW * 0.47, 0.6, 1.32, false).rotation.x = Math.PI / 2;
+      addCapsule(chassisGroup, 0.14, 0.88, 5, 8, paint, bodyW * 0.47, 0.6, 1.32, false).rotation.x = Math.PI / 2;
+      addCapsule(chassisGroup, 0.14, 0.88, 5, 8, paint, -bodyW * 0.47, 0.6, -1.32, false).rotation.x = Math.PI / 2;
+      addCapsule(chassisGroup, 0.14, 0.88, 5, 8, paint, bodyW * 0.47, 0.6, -1.32, false).rotation.x = Math.PI / 2;
+      addCyl(chassisGroup, 0.032, 0.032, 2.0, 6, chrome, -0.74, 1.84, -0.45, false).rotation.x = Math.PI / 2;
+      addCyl(chassisGroup, 0.032, 0.032, 2.0, 6, chrome, 0.74, 1.84, -0.45, false).rotation.x = Math.PI / 2;
     } else {
-      addExtrudedProfile('sedan_body', [
-        [-2.16, 0.32], [-2.14, 0.94], [-1.58, 1.02], [-0.92, 1.4], [0.36, 1.4],
-        [1.06, 0.94], [2.06, 0.78], [2.2, 0.38], [2.08, 0.28], [-2.08, 0.28],
-      ], bodyW - 0.12, 0.08, paint, chassisGroup, 0, 0, 0, true, dList);
-      addExtrudedProfile('sedan_glass', [
-        [-1.32, 0.98], [-0.82, 1.35], [0.32, 1.35], [0.94, 0.94], [-1.32, 0.94],
-      ], bodyW - 0.06, 0.02, glass, chassisGroup, 0, 0, 0, false, dList);
+      // Sleek curved modern European sedan (rounded roofline, contoured hood, flared arches — NO Cybertruck!)
+      addExtrudedProfile('sedan_body_v2', [
+        [-2.18, 0.3], [-2.14, 0.76], [-1.92, 0.96], [-1.42, 1.02], [-0.94, 1.34],
+        [-0.36, 1.42], [0.22, 1.4], [0.64, 1.26], [1.08, 0.94], [1.72, 0.8],
+        [2.12, 0.64], [2.22, 0.36], [2.08, 0.26], [-2.08, 0.26],
+      ], bodyW - 0.16, 0.12, paint, chassisGroup, 0, 0, 0, true, dList);
+      addExtrudedProfile('sedan_glass_v2', [
+        [-1.34, 0.98], [-0.84, 1.34], [-0.28, 1.38], [0.3, 1.34], [0.96, 0.94], [-1.32, 0.94],
+      ], bodyW - 0.06, 0.055, glass, chassisGroup, 0, 0, 0, false, dList);
+      // Curved wheel-arch fender flares & subtle sculpted rear lip spoiler
+      for (const wz of [1.28, -1.28]) {
+        addCapsule(chassisGroup, 0.12, 0.78, 5, 8, paint, -bodyW * 0.47, 0.52, wz, false).rotation.x = Math.PI / 2;
+        addCapsule(chassisGroup, 0.12, 0.78, 5, 8, paint, bodyW * 0.47, 0.52, wz, false).rotation.x = Math.PI / 2;
+      }
+      addCapsule(chassisGroup, 0.038, bodyW * 0.72, 4, 8, paint, 0, 0.98, -bodyL / 2 + 0.18, false).rotation.z = Math.PI / 2;
 
       if (isTaxi) {
         const taxiSign = new T.MeshStandardMaterial({ color: 0xfef08a, emissive: 0xfacc15, emissiveIntensity: 0.75 });
         addBox(chassisGroup, 0.68, 0.2, 0.28, taxiSign, 0, 1.54, -0.2, false);
         const chk = stdMat(0xffffff, 0.5, 0.1, tex.checkered);
-        addBox(chassisGroup, bodyW + 0.04, 0.15, 2.1, chk, 0, 0.66, 0, false);
+        addBox(chassisGroup, bodyW + 0.04, 0.14, 2.05, chk, 0, 0.64, 0, false);
       } else if (isNolt) {
         const noltSign = new T.MeshStandardMaterial({ color: 0x34d399, emissive: 0x10b981, emissiveIntensity: 0.9 });
         addBox(chassisGroup, 0.74, 0.22, 0.3, noltSign, 0, 1.54, -0.18, false);
         const noltStripe = stdMat(0x10b981, 0.25, 0.2);
-        addBox(chassisGroup, bodyW + 0.05, 0.2, 2.35, noltStripe, 0, 0.66, -0.05, false);
+        addBox(chassisGroup, bodyW + 0.05, 0.16, 2.25, noltStripe, 0, 0.64, -0.05, false);
       }
     }
 

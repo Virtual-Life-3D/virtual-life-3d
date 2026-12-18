@@ -12,7 +12,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="./style.css?v=19">
+  <link rel="stylesheet" href="./style.css?v=21">
   <title>Novaterra Open World 3D</title>
 </head>
 <body>
@@ -60,10 +60,10 @@
       </div>
 
       <div class="hud-right">
-        <button type="button" id="btn-live-map" class="app-btn" title="Open Live Interactive Map & Home Route (V / Tab)">Map (V)</button>
+        <button type="button" id="btn-live-map" class="app-btn map-primary-btn" title="Open Live Interactive Map & Home Route (V / Tab)">Open Map (V)</button>
         <button type="button" id="btn-phone" class="app-btn" title="Open Pocket Phone, Nolt Taxi, Radio & Passport (P)">Phone (P)</button>
         <button type="button" id="btn-inventory" class="app-btn" title="Open Pocket Inventory, Weapons & Tools (I)">Bag (I)</button>
-        <button type="button" id="btn-missions" class="app-btn" title="Open Missions & 15-City GPS (M)">Missions (M)</button>
+        <button type="button" id="btn-missions" class="app-btn" title="Open Missions & 20-City GPS (M)">Missions (M)</button>
         <button type="button" id="btn-settings" class="app-btn primary-chip" title="Open Settings & Controls Guide (Esc)">Settings</button>
       </div>
     </div>
@@ -90,7 +90,7 @@
           <button type="button" id="btn-map-zoom" class="map-zoom-btn" title="Switch Local / Country Map (G)">Local</button>
           <small id="map-coords">0, 0</small>
         </div>
-        <canvas id="minimap" width="174" height="174"></canvas>
+        <canvas id="minimap" width="174" height="174" title="Click to open full Live Map (V)"></canvas>
       </div>
 
       <section class="rail-card vitals-card">
@@ -319,30 +319,7 @@
       </div>
     </div>
 
-    <!-- Official Municipal Court Verdict Paper Modal -->
-    <div id="court-modal" class="app-modal hidden" role="dialog" aria-label="Court Verdict">
-      <div class="court-paper">
-        <div class="court-seal-bar">
-          <span>REPUBLIC OF NOVATERRA · JUDICIAL BRANCH</span>
-          <strong id="court-case">CASE #NV-2041</strong>
-        </div>
-        <h2>OFFICIAL MUNICIPAL COURT VERDICT</h2>
-        <p class="court-sub">Summary Arrest & Sentencing Warrant — Republic Penal Code</p>
-        <div class="court-details">
-          <div><span>Defendant:</span><b id="court-defendant">Citizen NVR-88421</b></div>
-          <div><span>Charges:</span><b id="court-charges">Reckless Vehicular Assault</b></div>
-          <div><span>Wanted Level:</span><b id="court-stars">★★★★★</b></div>
-          <div><span>Court Fine:</span><b id="court-fine">$120</b></div>
-          <div><span>Prison Sentence:</span><b id="court-sentence">20 seconds</b></div>
-        </div>
-        <p id="court-note" class="court-note">The Court orders immediate custody at Novaterra State Prison. Bail skip is available upon statutory settlement.</p>
-        <div class="court-stamp">GUILTY · ORDERED</div>
-        <div class="court-actions">
-          <button type="button" id="btn-court-serve" class="app-btn">Serve Sentence in Prison</button>
-          <button type="button" id="btn-court-skip" class="main-btn">Skip Sentence & Pay Bail</button>
-        </div>
-      </div>
-    </div>
+    <!-- Court Verdict modal placed at root body level below for guaranteed top click priority -->
 
     <!-- Virtual Airlines Ticket Counter Modal -->
     <div id="airline-modal" class="app-modal hidden" role="dialog" aria-label="Virtual Airlines Counter">
@@ -598,7 +575,32 @@
 
   <button type="button" id="hud-restore" class="hud-restore hidden">Show HUD (H)</button>
 
+  <!-- Official Municipal Court Verdict Paper Modal (Root body level — guaranteed clickable above HUD & fade!) -->
+  <div id="court-modal" class="app-modal court-modal-top hidden" role="dialog" aria-label="Court Verdict">
+    <div class="court-paper">
+      <div class="court-seal-bar">
+        <span>REPUBLIC OF NOVATERRA · JUDICIAL BRANCH</span>
+        <strong id="court-case">CASE #NV-2041</strong>
+      </div>
+      <h2>OFFICIAL MUNICIPAL COURT VERDICT</h2>
+      <p class="court-sub">Summary Arrest & Sentencing Warrant — Republic Penal Code</p>
+      <div class="court-details">
+        <div><span>Defendant:</span><b id="court-defendant">Citizen NVR-88421</b></div>
+        <div><span>Charges:</span><b id="court-charges">Reckless Vehicular Assault</b></div>
+        <div><span>Wanted Level:</span><b id="court-stars">★★★★★</b></div>
+        <div><span>Court Fine:</span><b id="court-fine">$0 (Cash Kept — Items Confiscated)</b></div>
+        <div><span>Prison Sentence:</span><b id="court-sentence">20 seconds</b></div>
+      </div>
+      <p id="court-note" class="court-note">Your cash remains safe, all collected items/weapons are confiscated, and this term is logged on your Passport.</p>
+      <div class="court-stamp">GUILTY · ORDERED</div>
+      <div class="court-actions">
+        <button type="button" id="btn-court-serve" class="app-btn">Serve Sentence in Prison</button>
+        <button type="button" id="btn-court-skip" class="main-btn">Skip Sentence & Exit Prison Yard</button>
+      </div>
+    </div>
+  </div>
+
   <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/0.147.0/three.min.js"></script>
-  <script type="module" src="./game.js?v=20"></script>
+  <script type="module" src="./game.js?v=21"></script>
 </body>
 </html>
