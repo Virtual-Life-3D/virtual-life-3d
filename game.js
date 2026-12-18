@@ -17,24 +17,22 @@ import { createWorld } from './src/world.js';
   }
   const T = window.THREE;
 
+  const renderer = new T.WebGLRenderer({
+    antialias: true,
+    powerPreference: 'high-performance',
+  });
   const isSoftwareGl = (() => {
     try {
-      const gl = document.createElement('canvas').getContext('webgl2') || document.createElement('canvas').getContext('webgl');
+      const gl = renderer.getContext();
       if (!gl) return true;
       const ext = gl.getExtension('WEBGL_debug_renderer_info');
       const param = ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER;
-      const gpu = String(gl.getParameter(param));
-      gl.getExtension('WEBGL_lose_context')?.loseContext();
+      const gpu = String(gl.getParameter(param) || '');
       return /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
     } catch (_) {
       return false;
     }
   })();
-
-  const renderer = new T.WebGLRenderer({
-    antialias: !isSoftwareGl,
-    powerPreference: 'high-performance',
-  });
   renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 1.35));
   renderer.setSize(window.innerWidth, window.innerHeight);
   if ('outputColorSpace' in renderer && T.SRGBColorSpace) {
@@ -73,11 +71,25 @@ import { createWorld } from './src/world.js';
 
   const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 
+  const RADIO_STATIONS = [
+    'Radio Off',
+    '101.4 Novaterra Synth',
+    '94.8 Apex Beats',
+    '88.2 Velvet Lounge',
+    '98.6 Coastal Sunset',
+    '105.5 Alpine Rock',
+    '91.0 News & Talk FM',
+  ];
+
   const DEFAULT_INV = {
     passport: 1,
     permit: 0,
     econTicket: 0,
     vipTicket: 0,
+    baton: 1,
+    pistol: 0,
+    smg: 0,
+    ammo: 0,
     hammer: 1,
     rod: 1,
     tentKit: 1,
@@ -107,19 +119,36 @@ import { createWorld } from './src/world.js';
   };
 
   const defaults = {
+    hp: 100,
     energy: 92,
     mood: 88,
     hunger: 90,
     money: 450,
     questStep: 0,
     stars: 0,
+    wanted: 0,
+    wantedScore: 0,
+    evadeProgress: 0,
+    charges: [],
+    prisonLeft: 0,
+    prisonCount: 0,
+    inPrison: false,
+    cityCrimes: {},
+    radioStation: 0,
+    liveMapOpen: false,
+    liveMapCountry: false,
+    routeHome: true,
+    friends: [],
+    girlfriendId: null,
+    companionId: null,
     timeHours: 9.25,
+    totalHours: 9.25,
     dayIndex: 0,
     outfitIdx: 0,
     ownedOutfits: [0],
     gender: 'male',
     quality: 'balanced',
-    renderDist: 240,
+    renderDist: 165,
     equippedItem: null,
     inv: { ...DEFAULT_INV },
     builtPlots: [],
@@ -138,7 +167,19 @@ import { createWorld } from './src/world.js';
     if (!Array.isArray(state.ownedOutfits)) state.ownedOutfits = [0];
     if (!Array.isArray(state.builtPlots)) state.builtPlots = [];
     if (!Array.isArray(state.pitchedTents)) state.pitchedTents = [];
+    if (!Array.isArray(state.friends)) state.friends = [];
+    if (!state.cityCrimes || typeof state.cityCrimes !== 'object') state.cityCrimes = {};
     if (!['smooth', 'balanced', 'ultra'].includes(state.quality)) state.quality = 'balanced';
+    state.renderDist = Math.max(120, Math.min(220, Number(state.renderDist) || 165));
+    state.prisonCount = Math.max(0, Number(state.prisonCount) || 0);
+    state.totalHours = Math.max(0, Number(state.totalHours) || state.timeHours || 9.25);
+    state.hp = Math.max(40, Math.min(100, Number(state.hp) || 100));
+    state.wanted = 0;
+    state.wantedScore = 0;
+    state.evadeProgress = 0;
+    state.charges = [];
+    state.prisonLeft = 0;
+    state.inPrison = false;
   } catch (_) {}
 
   let adaptiveDprCap = 2.0;
@@ -182,10 +223,32 @@ import { createWorld } from './src/world.js';
   player.z = 10;
   player.y = 0;
   player.vy = 0;
+  player.grounded = true;
   player.heading = Math.PI * 0.75;
   player.group.position.set(player.x, 0, player.z);
   scene.add(player.group);
   models.applyOutfit(player, OUTFITS[state.outfitIdx] || OUTFITS[0]);
+  if (['pistol', 'smg', 'baton'].includes(state.equippedItem) && (state.inv[state.equippedItem] || 0) > 0) {
+    models.setCharacterWeapon(player, state.equippedItem);
+  } else if (state.equippedItem === 'pistol' || state.equippedItem === 'smg') {
+    state.equippedItem = null;
+  }
+
+  // Restore Friendships & Companion Link on NPCs
+  for (const n of world.npcs) {
+    if (state.friends.includes(n.id)) {
+      n.isFriend = true;
+      n.friendship = Math.max(n.friendship, 60);
+    }
+    if (state.girlfriendId === n.id) {
+      n.isGirlfriend = true;
+      n.isFriend = true;
+      n.friendship = Math.max(n.friendship, 90);
+    }
+    if (state.companionId === n.id) {
+      n.companionActive = true;
+    }
+  }
 
   const clamp100 = (v) => Math.max(0, Math.min(100, v));
   function save() {
@@ -195,6 +258,7 @@ import { createWorld } from './src/world.js';
   }
 
   function addGameHours(hours) {
+    state.totalHours = (state.totalHours || 0) + hours;
     const total = state.timeHours + hours;
     if (total >= 24) {
       state.dayIndex = (state.dayIndex + Math.floor(total / 24)) % 7;
@@ -217,6 +281,10 @@ import { createWorld } from './src/world.js';
     permit: { name: 'Building Permit', desc: 'City Hall approval to construct houses on Island Plots.', usable: false },
     econTicket: { name: 'VA Economy Ticket', desc: 'Virtual Airlines standard flight pass (use at Counter).', usable: false },
     vipTicket: { name: 'VA VIP First-Class Ticket', desc: 'Virtual Airlines VIP lounge flight pass.', usable: false },
+    pistol: { name: '9mm Tactical Pistol', desc: 'Semi-auto sidearm (Press X or Click to fire).', usable: true, isWeapon: true },
+    smg: { name: 'Compact Rapid SMG', desc: 'Rapid submachine gun (Press X or Click to fire).', usable: true, isWeapon: true },
+    baton: { name: 'Police Baton', desc: 'Close-range baton for self-defense (Press X or Click).', usable: true, isWeapon: true },
+    ammo: { name: '9mm Ammunition', desc: 'Cartridges for Pistol and SMG (Buy at Armory).', usable: false },
     hammer: { name: 'Carpenter Hammer', desc: 'Construction tool for building cottages on island plots.', usable: true },
     rod: { name: 'Fishing Rod', desc: 'Cast near harbor piers, islands, or yacht deck to catch fish.', usable: true },
     tentKit: { name: 'Camping Tent Kit', desc: 'Pitch a survival camping tent outdoors or on islands.', usable: true },
@@ -227,7 +295,13 @@ import { createWorld } from './src/world.js';
     fish: { name: 'Fresh Fish', desc: 'Eat to restore Hunger +40 & Energy +15.', usable: true },
   };
 
+  function isWeaponEquipped() {
+    return ['pistol', 'smg', 'baton'].includes(state.equippedItem) && (state.inv[state.equippedItem] || 0) > 0;
+  }
+
   function updateHud() {
+    $('hp-v').textContent = Math.round(state.hp);
+    $('hp-bar').style.width = `${state.hp}%`;
     ['energy', 'mood', 'hunger'].forEach((k) => {
       $(`${k}-v`).textContent = Math.round(state[k]);
       $(k).style.width = `${state[k]}%`;
@@ -236,7 +310,59 @@ import { createWorld } from './src/world.js';
     $('weekday').textContent = WEEKDAYS[state.dayIndex] || 'Monday';
     $('active-quest-line').textContent = getStoryQuestText();
     const eqMeta = state.equippedItem ? ITEM_META[state.equippedItem] : null;
-    $('equipped-chip').textContent = eqMeta ? `Tool: ${eqMeta.name}` : 'Tool: None';
+    const ammoTxt = (state.equippedItem === 'pistol' || state.equippedItem === 'smg') ? ` (${state.inv.ammo} ammo)` : '';
+    $('equipped-chip').textContent = eqMeta ? `Tool: ${eqMeta.name}${ammoTxt}` : 'Tool: None';
+    $('btn-fire').classList.toggle('hidden', !isWeaponEquipped());
+
+    // Wanted HUD
+    const wHud = $('wanted-hud');
+    if (state.wanted > 0) {
+      wHud.classList.remove('hidden');
+      $('wanted-stars').textContent = '★'.repeat(state.wanted) + '☆'.repeat(5 - state.wanted);
+      $('wanted-evade-txt').textContent = state.wanted >= 5
+        ? 'HELI PURSUIT · EVADE!'
+        : state.evadeProgress > 5 ? 'LOSING POLICE…' : 'POLICE PURSUIT';
+      $('wanted-evade-bar').style.width = `${Math.round(state.evadeProgress)}%`;
+    } else {
+      wHud.classList.add('hidden');
+    }
+
+    // Companion HUD
+    const comp = state.companionId ? world.npcs.find((n) => n.id === state.companionId) : null;
+    if (comp && comp.companionActive) {
+      $('companion-hud').classList.remove('hidden');
+      $('companion-label').textContent = `${comp.isGirlfriend ? 'Girlfriend' : 'Friend'}: Hanging out with ${comp.name}`;
+    } else {
+      $('companion-hud').classList.add('hidden');
+    }
+
+    // Prison Countdown HUD
+    const pHud = $('prison-hud');
+    if (state.inPrison && state.prisonLeft > 0) {
+      pHud.classList.remove('hidden');
+      $('prison-timer').textContent = `Prison Sentence: ${Math.ceil(state.prisonLeft)}s`;
+    } else {
+      pHud.classList.add('hidden');
+    }
+
+    // Nolt HUD
+    const nHud = $('nolt-hud');
+    if (world.noltTaxi.active) {
+      nHud.classList.remove('hidden');
+      nHud.textContent = world.noltTaxi.phase === 'driving'
+        ? `Nolt Ride → ${world.noltTaxi.destName}`
+        : `Nolt Taxi En Route (${Math.round(Math.hypot(world.noltTaxi.x - player.x, world.noltTaxi.z - player.z))}m)`;
+    } else {
+      nHud.classList.add('hidden');
+    }
+
+    // Radio HUD
+    const stName = RADIO_STATIONS[state.radioStation] || 'Radio Off';
+    $('car-radio-name').textContent = stName;
+    $('radio-now-playing').textContent = stName;
+    document.querySelectorAll('[data-radio]').forEach((b) => {
+      b.classList.toggle('active', Number(b.getAttribute('data-radio')) === state.radioStation);
+    });
   }
 
   function say(text) {
@@ -246,9 +372,15 @@ import { createWorld } from './src/world.js';
     say._timer = setTimeout(() => toast.classList.remove('show'), 3400);
   }
 
-  // Country-wide ground elevation including Harbor Bridge, Marina Pier, 5 Islands & 40F Skydeck
+  // Country-wide ground elevation including Harbor Bridge, Marina Pier, 5 Islands, 40F Skydeck & Flat Building Rooftops
   function surfaceHeightAt(x, z, includeSkydeck = false) {
-    if (includeSkydeck && x >= -61 && x <= -42 && z >= -60 && z <= -44) return world.elevatorSystem.topY + 0.14;
+    if (includeSkydeck) {
+      if (x >= -61 && x <= -42 && z >= -60 && z <= -44) return world.elevatorSystem.topY + 0.14;
+      if (world.getRoofHeightAt) {
+        const ry = world.getRoofHeightAt(x, z);
+        if (ry !== null) return ry;
+      }
+    }
     if (x > 98 && x < 186 && Math.abs(z) < 5.9) return 0.92; // Harbor Bridge
     if (x >= 94 && x <= 122 && z >= 28 && z <= 42) return 0.68; // Harbor Marina Pier
     if (x >= 170 && x <= 300 && Math.abs(z) <= 65) return 0.86; // Emerald Port Island
@@ -288,8 +420,15 @@ import { createWorld } from './src/world.js';
   let activeBike = null;
   let activeShip = null;
   let activePlane = null;
+  let activeHeli = null;
   let activeInterior = null;
   let entryAnim = null;
+  let dispatchTimer = 0;
+  let lastCrimeCityId = 'capital';
+  let activeCityId = 'capital';
+  let nightLightsPrompted = false;
+  let civHitCounter = 0;
+  let civHitResetTimer = 0;
   let elevatorRide = null; // { dir: 1 | -1 }
   let sittingState = null;
   let sleepAnimTimer = 0;
@@ -304,7 +443,6 @@ import { createWorld } from './src/world.js';
   let activeWaypoint = null;
   let activeChatId = 'maya';
 
-  let sprintToggle = false;
   let mapZoomMode = 'local'; // 'local' | 'country'
   let camMode = 0;
   let camYaw = 0.0;
@@ -325,9 +463,110 @@ import { createWorld } from './src/world.js';
   let kartLeaveTimer = 0;
   let matchLeaveTimer = 0;
 
-  // === TAXI PASSENGER MISSION ===
+  // === TAXI PASSENGER & SPECIAL SIDE MISSIONS (COURIER / MOUNTAIN CLIMB / SEA RESCUE) ===
   let taxiMission = null;
   const taxiStatusEl = $('taxi-status');
+  const missionHudEl = $('mission-hud');
+  let activeSideMission = null;
+
+  const questBeaconGroup = new T.Group();
+  const qbRing = new T.Mesh(
+    new T.RingGeometry(2.0, 2.75, 24),
+    new T.MeshBasicMaterial({ color: 0x38bdf8, side: T.DoubleSide, transparent: true, opacity: 0.88, depthWrite: false })
+  );
+  qbRing.rotation.x = -Math.PI / 2;
+  qbRing.position.y = 0.14;
+  questBeaconGroup.add(qbRing);
+  const qbPillar = new T.Mesh(
+    new T.CylinderGeometry(0.5, 0.5, 9, 12, 1, true),
+    new T.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.24, side: T.DoubleSide, depthWrite: false })
+  );
+  qbPillar.position.y = 4.6;
+  questBeaconGroup.add(qbPillar);
+  const qbOrb = new T.Mesh(
+    new T.OctahedronGeometry(0.68, 0),
+    new T.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x0284c7, emissiveIntensity: 0.9 })
+  );
+  qbOrb.position.y = 3.6;
+  questBeaconGroup.add(qbOrb);
+  questBeaconGroup.visible = false;
+  scene.add(questBeaconGroup);
+
+  const carHeadSpot = !isSoftwareGl ? new T.SpotLight(0xfff4d6, 0, 48, 0.56, 0.62, 1.35) : null;
+  const carHeadTarget = !isSoftwareGl ? new T.Object3D() : null;
+  if (carHeadSpot && carHeadTarget) {
+    scene.add(carHeadSpot);
+    scene.add(carHeadTarget);
+    carHeadSpot.target = carHeadTarget;
+  }
+
+  function showSideBeacon(x, z, colorHex = 0x38bdf8) {
+    const y = surfaceHeightAt(x, z);
+    qbRing.material.color.setHex(colorHex);
+    qbPillar.material.color.setHex(colorHex);
+    qbOrb.material.color.setHex(colorHex);
+    qbOrb.material.emissive.setHex(colorHex);
+    questBeaconGroup.position.set(x, y, z);
+    questBeaconGroup.visible = true;
+  }
+
+  function hideSideBeacon() {
+    questBeaconGroup.visible = false;
+    activeSideMission = null;
+    missionHudEl.classList.add('hidden');
+  }
+
+  function startCourierMission() {
+    const stops = world.taxiStops;
+    const p = stops[Math.floor(Math.random() * stops.length)];
+    let d = stops[Math.floor(Math.random() * stops.length)];
+    if (d === p) d = stops[(stops.indexOf(p) + 4) % stops.length];
+    activeSideMission = {
+      type: 'courier',
+      stage: 'pickup',
+      pickup: p,
+      dropoff: d,
+      reward: 140,
+      timeLeft: 130,
+    };
+    showSideBeacon(p.x, p.z, 0x38bdf8);
+    activeWaypoint = { label: `Courier: ${p.name}`, x: p.x, z: p.z, color: '#38bdf8' };
+    missionHudEl.classList.remove('hidden');
+    missionHudEl.textContent = `Courier: Collect parcel at ${p.name} (130s)`;
+    say(`Express Courier Started! Pick up priority parcel at ${p.name} (+$${activeSideMission.reward})`);
+  }
+
+  function startMountainMission() {
+    const goal = { name: 'Timberpeak Alpine Lodge', x: 0, z: -195 };
+    activeSideMission = {
+      type: 'mountain',
+      stage: 'climb',
+      dropoff: goal,
+      reward: 160,
+      timeLeft: 150,
+    };
+    showSideBeacon(goal.x, goal.z, 0x22c55e);
+    activeWaypoint = { label: goal.name, x: goal.x, z: goal.z, color: '#22c55e' };
+    missionHudEl.classList.remove('hidden');
+    missionHudEl.textContent = `Alpine Climb: Reach Timberpeak Summit (+$160)`;
+    say('Timberpeak Alpine Challenge! Drive uphill via the mountain highway to the 18m Summit Lodge!');
+  }
+
+  function startRescueMission() {
+    const goal = { name: 'Stranded Boater (Bay)', x: 162, z: 78 };
+    activeSideMission = {
+      type: 'rescue',
+      stage: 'sail',
+      dropoff: goal,
+      reward: 190,
+      timeLeft: 140,
+    };
+    showSideBeacon(goal.x, goal.z, 0xf97316);
+    activeWaypoint = { label: goal.name, x: goal.x, z: goal.z, color: '#f97316' };
+    missionHudEl.classList.remove('hidden');
+    missionHudEl.textContent = `Sea Rescue: Sail Boat to Bay Coordinates (+$190)`;
+    say('Coastal Sea Rescue! Board a Yacht at Harbor Marina (E) and reach the flare beacon!');
+  }
 
   function startTaxiFare() {
     const stops = world.taxiStops;
@@ -337,7 +576,7 @@ import { createWorld } from './src/world.js';
     const pickup = stops[pIdx];
     const dropoff = stops[dIdx];
     const dist = Math.hypot(dropoff.x - pickup.x, dropoff.z - pickup.z);
-    const fare = Math.round(55 + dist * 0.55);
+    const fare = Math.round(60 + dist * 0.58);
 
     taxiMission = { stage: 'pickup', pickup, dropoff, fare };
     taxiLeaveTimer = 0;
@@ -369,15 +608,25 @@ import { createWorld } from './src/world.js';
     totalLaps: 2,
     sector: 0,
     timer: 0,
-    lastProgress: 0.06,
+    lastProgress: 0.005,
   };
 
   function getCurveInfo(x, z) {
     let bestT = 0;
     let bestD2 = Infinity;
-    const steps = 60;
+    const steps = 180;
     for (let i = 0; i < steps; i++) {
       const t = i / steps;
+      const p = world.raceCurve.getPointAt(t);
+      const d2 = (x - p.x) ** 2 + (z - p.z) ** 2;
+      if (d2 < bestD2) {
+        bestD2 = d2;
+        bestT = t;
+      }
+    }
+    const stepSpan = 1 / steps;
+    for (let s = -5; s <= 5; s++) {
+      const t = ((bestT + (s / 5) * stepSpan) % 1 + 1) % 1;
       const p = world.raceCurve.getPointAt(t);
       const d2 = (x - p.x) ** 2 + (z - p.z) ** 2;
       if (d2 < bestD2) {
@@ -388,30 +637,42 @@ import { createWorld } from './src/world.js';
     return { t: bestT, dist: Math.sqrt(bestD2) };
   }
 
+  function getUnwrappedRaceScore(lap, sector, tNow) {
+    const adjustedT = (sector === 0 && tNow > 0.82) ? (tNow - 1) : tNow;
+    return lap + adjustedT;
+  }
+
   function startNurburgRace() {
     if (!activeCar) {
+      if (activeBike) { activeBike.occupied = false; activeBike = null; }
+      if (activeShip) { activeShip.occupied = false; activeShip = null; sound.updateBoat(false, 0); }
+      if (activePlane) { activePlane.occupied = false; activePlane = null; sound.updateFlight(false, 0, false); }
       const raceCar = world.cars.find((c) => c.variant === 'f1') || world.cars[0];
       activeCar = raceCar;
       raceCar.occupied = true;
       player.group.visible = false;
       $('drive-hud').classList.remove('hidden');
       $('car-btns').classList.remove('hidden');
-      $('btn-sprint').classList.add('hidden');
-      $('nitro-row').classList.remove('hidden');
+      $('foot-btns').classList.add('hidden');
+      $('plane-btns').classList.add('hidden');
+      $('bike-btns').classList.add('hidden');
+      $('ship-btns').classList.add('hidden');
       $('alt-row').classList.add('hidden');
       $('speed-unit').textContent = 'KM/H';
     }
+    models.repairCar(activeCar);
+    activeCar.wrecked = false;
     const sp = world.raceStartPos;
     activeCar.x = sp.x;
     activeCar.z = sp.z;
-    activeCar.y = 0;
+    activeCar.y = surfaceHeightAt(sp.x, sp.z);
     activeCar.speed = 0;
     activeCar.fuel = Math.max(activeCar.fuel, 85);
     activeCar.health = 100;
     activeCar.heading = world.startHeading;
 
     world.raceRivals.forEach((rv, i) => {
-      rv.t = 0.068 - i * 0.004;
+      rv.t = 0.012 - i * 0.0025;
       rv.lap = 1;
     });
 
@@ -419,11 +680,11 @@ import { createWorld } from './src/world.js';
     raceState.lap = 1;
     raceState.sector = 0;
     raceState.timer = 0;
-    raceState.lastProgress = 0.06;
+    raceState.lastProgress = 0.004;
     raceLeaveTimer = 0;
     raceHudEl.classList.remove('hidden');
     sound.playRaceBeep(true);
-    say('Nurburg Apex Ring GP Started! Complete 2 laps!');
+    say('Nurburg Apex Ring GP Started! Complete 2 full laps!');
   }
 
   // === APEX GO-KARTING ARENA 3-LAP RACE STATE ===
@@ -440,7 +701,7 @@ import { createWorld } from './src/world.js';
   function getKartCurveInfo(x, z) {
     let bestT = 0;
     let bestD2 = Infinity;
-    const steps = 44;
+    const steps = 96;
     for (let i = 0; i < steps; i++) {
       const t = i / steps;
       const p = world.kartCurve.getPointAt(t);
@@ -462,14 +723,15 @@ import { createWorld } from './src/world.js';
       player.group.visible = false;
       $('drive-hud').classList.remove('hidden');
       $('car-btns').classList.remove('hidden');
+      $('foot-btns').classList.add('hidden');
       $('plane-btns').classList.add('hidden');
       $('bike-btns').classList.add('hidden');
       $('ship-btns').classList.add('hidden');
-      $('btn-sprint').classList.add('hidden');
-      $('nitro-row').classList.remove('hidden');
       $('alt-row').classList.add('hidden');
       $('speed-unit').textContent = 'KM/H';
     }
+    models.repairCar(activeCar);
+    activeCar.wrecked = false;
     activeCar.x = -118;
     activeCar.z = 126;
     activeCar.y = surfaceHeightAt(-118, 126);
@@ -479,7 +741,7 @@ import { createWorld } from './src/world.js';
     activeCar.heading = -Math.PI / 2;
 
     world.kartRivals.forEach((kr, i) => {
-      kr.t = 0.04 - i * 0.015;
+      kr.t = 0.032 - i * 0.008;
       kr.lap = 1;
     });
 
@@ -609,6 +871,10 @@ import { createWorld } from './src/world.js';
     $('pass-gender').textContent = state.gender === 'female' ? 'Female' : 'Male';
     $('pass-permit').textContent = state.inv.permit > 0 ? 'Approved Active' : 'Not Issued';
     $('pass-tickets').textContent = `${state.inv.econTicket} Econ · ${state.inv.vipTicket} VIP`;
+    const gfText = state.girlfriendId ? ' · Partner' : '';
+    $('pass-social').textContent = `${state.friends.length} Friends${gfText}`;
+    const prEl = $('pass-prison');
+    if (prEl) prEl.textContent = state.prisonCount > 0 ? `${state.prisonCount} Time${state.prisonCount === 1 ? '' : 's'} Jailed` : 'Clean Record';
   }
 
   function renderInventoryModal() {
@@ -660,10 +926,22 @@ import { createWorld } from './src/world.js';
   function buildHouseAtPlot(plot, fromSave = false) {
     if (!plot || plot.built) return;
     plot.built = true;
-    const ch = models.createCustomHouse({ x: plot.x, y: plot.y, z: plot.z });
+    const ch = models.createCustomHouse(plot.x, plot.z);
+    ch.group.position.y = plot.y;
     scene.add(ch.group);
     world.zIslands.colliders.push(ch.bounds);
-    world.outsidePlaces.push({ name: `Rest at ${plot.id.replace('_', ' ')} Cottage`, x: plot.x, z: plot.z + 4.4, r: 3.4, type: 'tent_camp' });
+    world.outsidePlaces.push({
+      name: `Enter ${plot.id.replace('_', ' ')} Cottage`,
+      x: ch.doorWorld.x,
+      y: plot.y,
+      z: ch.doorWorld.z,
+      r: 2.8,
+      type: 'enter_interior',
+      interiorKey: 'house_multi',
+      doorPivot: ch.doorPivot,
+      exitReturnPos: new T.Vector3(ch.doorWorld.x, plot.y, ch.doorWorld.z + 1.6),
+    });
+    world.animatedDoors.push({ pivot: ch.doorPivot, x: ch.doorWorld.x, z: ch.doorWorld.z, open: 0 });
     if (!fromSave) {
       if (!state.builtPlots.includes(plot.id)) state.builtPlots.push(plot.id);
       save();
@@ -726,9 +1004,11 @@ import { createWorld } from './src/world.js';
       return;
     }
     state.equippedItem = state.equippedItem === key ? null : key;
+    models.setCharacterWeapon(player, isWeaponEquipped() ? state.equippedItem : null);
     updateHud();
     renderInventoryModal();
-    say(state.equippedItem ? `Equipped ${ITEM_META[key].name}` : 'Tool unequipped.');
+    save();
+    say(state.equippedItem ? `Equipped ${ITEM_META[key].name}` : 'Item unequipped.');
   }
 
   function renderAirlineModal() {
@@ -776,13 +1056,47 @@ import { createWorld } from './src/world.js';
     }
   }
 
+  function renderNoltModal() {
+    const nt = world.noltTaxi;
+    $('btn-nolt-cancel').classList.toggle('hidden', !nt.active);
+    if (nt.active) {
+      $('nolt-status-line').textContent = nt.phase === 'driving'
+        ? `Chauffeur driving to ${nt.destName} — Relax and enjoy your ride!`
+        : `Nolt Sedan arriving for pickup → Destination: ${nt.destName}`;
+    } else {
+      $('nolt-status-line').textContent = 'Ready to dispatch closest Nolt Sedan ($15 per ride).';
+    }
+    const grid = $('nolt-dest-grid');
+    if (!grid) return;
+    grid.innerHTML = '';
+    const spots = [
+      { name: 'Home Villa', x: -18, z: -10, color: '#f59e0b' },
+      { name: 'Harbor Marina Pier', x: 102, z: 35, color: '#0ea5e9' },
+      { name: 'Apex Karting Arena', x: -115, z: 126, color: '#ef4444' },
+      { name: 'Novaterra Police HQ', x: 58, z: 88, color: '#3b82f6' },
+      ...world.cities.slice(0, 8).map((c) => ({ name: c.name, x: c.cx, z: c.cz - 14, color: c.color })),
+    ];
+    for (const sp of spots) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'city-btn';
+      btn.innerHTML = `<span style="display:flex;align-items:center;gap:7px;"><i class="city-dot" style="background:${sp.color}"></i><b>${sp.name}</b></span><small>$15</small>`;
+      btn.onclick = () => { unlockAudioOnce(); dispatchNoltTaxi(sp.x, sp.z, sp.name); };
+      grid.appendChild(btn);
+    }
+  }
+
   function switchPhoneTab(tab) {
     document.querySelectorAll('[data-phone-tab]').forEach((b) => {
       b.classList.toggle('active', b.getAttribute('data-phone-tab') === tab);
     });
     $('phone-tab-chatsapp').classList.toggle('hidden', tab !== 'chatsapp');
+    $('phone-tab-nolt').classList.toggle('hidden', tab !== 'nolt');
+    $('phone-tab-radio').classList.toggle('hidden', tab !== 'radio');
     $('phone-tab-passport').classList.toggle('hidden', tab !== 'passport');
     if (tab === 'chatsapp') renderChatsApp();
+    else if (tab === 'nolt') renderNoltModal();
+    else if (tab === 'radio') updateHud();
     else syncPassportUI();
   }
 
@@ -815,6 +1129,7 @@ import { createWorld } from './src/world.js';
     $('drivethru-panel').classList.add('hidden');
     $('clothes-panel').classList.add('hidden');
     $('cinema-panel').classList.add('hidden');
+    $('gunshop-panel').classList.add('hidden');
     $('npc-panel').classList.add('hidden');
     $('missions-modal').classList.add('hidden');
     $('settings-modal').classList.add('hidden');
@@ -875,19 +1190,6 @@ import { createWorld } from './src/world.js';
     $('btn-audio').textContent = sound.muted ? 'Sound: Off' : 'Sound: On';
   }
 
-  function syncSprintUI() {
-    const btn = $('btn-sprint');
-    const active = sprintToggle || !!keys.shift;
-    btn.classList.toggle('active', sprintToggle);
-    btn.textContent = sprintToggle ? 'Sprint: On (R)' : (active ? 'Sprint: Running' : 'Sprint: Off (R)');
-  }
-
-  function toggleSprint() {
-    sprintToggle = !sprintToggle;
-    syncSprintUI();
-    say(sprintToggle ? 'Sprint mode enabled! (Fast Run)' : 'Walking pace restored.');
-  }
-
   function toggleMapZoom() {
     mapZoomMode = mapZoomMode === 'local' ? 'country' : 'local';
     const btn = $('btn-map-zoom');
@@ -895,6 +1197,223 @@ import { createWorld } from './src/world.js';
     btn.classList.toggle('country', mapZoomMode === 'country');
     drawMinimap();
   }
+
+  function setRadioStation(idx) {
+    state.radioStation = ((idx % RADIO_STATIONS.length) + RADIO_STATIONS.length) % RADIO_STATIONS.length;
+    sound.setRadioStation(state.radioStation, true);
+    sound.playBeep(state.radioStation > 0);
+    updateHud();
+    save();
+    say(`FM Tuner: ${RADIO_STATIONS[state.radioStation]}`);
+  }
+
+  function toggleLiveMap() {
+    state.liveMapOpen = !state.liveMapOpen;
+    $('live-map-panel').classList.toggle('hidden', !state.liveMapOpen);
+    $('btn-live-map').classList.toggle('active', state.liveMapOpen);
+    if (state.liveMapOpen) drawLiveMap();
+    save();
+  }
+
+  function dispatchNoltTaxi(x, z, destName) {
+    if (state.inPrison) { say('Cannot call Nolt Taxi while serving a prison sentence!'); return; }
+    if (activeInterior) { say('Step outside first so your Nolt driver can pick you up!'); return; }
+    if (state.money < 15) { say('You need $15 for a Nolt Priority Ride.'); return; }
+    state.money -= 15;
+    const nt = world.noltTaxi;
+    if (Math.hypot(nt.x - player.x, nt.z - player.z) > 130) {
+      nt.x = T.MathUtils.clamp(player.x + 28, -480, 480);
+      nt.z = T.MathUtils.clamp(player.z + 28, -480, 480);
+    }
+    nt.y = surfaceHeightAt(nt.x, nt.z);
+    nt.active = true;
+    nt.phase = 'coming';
+    nt.targetX = x;
+    nt.targetZ = z;
+    nt.destName = destName;
+    nt.fare = 15;
+    sound.playDoor();
+    closeAllModals();
+    updateHud();
+    save();
+    say(`Nolt Priority Ride dispatched ($15) → Destination: ${destName}`);
+  }
+
+  function cancelNoltTaxi(refund = true) {
+    const nt = world.noltTaxi;
+    if (!nt.active) return;
+    if (refund && nt.phase !== 'driving') {
+      state.money += 15;
+    }
+    if (nt.phase === 'driving') {
+      player.group.visible = true;
+      player.x = nt.x + 2.2;
+      player.z = nt.z;
+      player.y = surfaceHeightAt(player.x, player.z);
+      player.group.position.set(player.x, player.y, player.z);
+    }
+    nt.active = false;
+    nt.phase = 'idle';
+    nt.speed = 0;
+    updateHud();
+    renderNoltModal();
+    save();
+    say('Nolt Ride cancelled.');
+  }
+
+  function resetInventoryOnArrest() {
+    state.inv = {
+      passport: 1,
+      baton: 0,
+      pistol: 0,
+      smg: 0,
+      ammo: 0,
+      hammer: 0,
+      rod: 0,
+      tentKit: 0,
+      wood: 0,
+      iron: 0,
+      rubber: 0,
+      plastic: 0,
+      fish: 0,
+      permit: 0,
+      econTicket: 0,
+      vipTicket: 0,
+    };
+    state.equippedItem = null;
+    if (models.setCharacterWeapon) models.setCharacterWeapon(player, null);
+    syncEquippedChip();
+  }
+
+  function releaseFromPrison(paidBail = false) {
+    state.inPrison = false;
+    state.prisonLeft = 0;
+    state.wanted = 0;
+    state.wantedScore = 0;
+    state.evadeProgress = 0;
+    state.charges = [];
+    dispatchTimer = 0;
+    state.hp = Math.max(90, state.hp);
+    const ys = world.prisonComplex.yardSpawn;
+    // Guarantee avatar renders properly outside State Prison!
+    activeCar = null;
+    activeBike = null;
+    activeShip = null;
+    activePlane = null;
+    activeHeli = null;
+    activeInterior = null;
+    entryAnim = null;
+    sittingState = null;
+    skydiving = false;
+    if (world.interiors.prison_block) world.interiors.prison_block.group.visible = false;
+    player.parachuteGroup.visible = false;
+    player.group.visible = true;
+    player.group.scale.set(1, 1, 1);
+    player.group.rotation.set(0, 0, 0);
+    models.setCharacterPose(player, 'stand');
+    player.x = ys.x;
+    player.z = ys.z;
+    player.y = surfaceHeightAt(ys.x, ys.z);
+    player.vy = 0;
+    player.grounded = true;
+    player.group.position.set(player.x, player.y, player.z);
+    camPos.set(player.x, player.y + 3.0, player.z + 8.5);
+    camLook.set(player.x, player.y + 1.4, player.z);
+    warpTo(ys.x, ys.z, paidBail ? 'Released on parole outside State Prison! Cash kept, items confiscated.' : 'Sentence served! Released outside State Prison. Cash kept, items confiscated.');
+    player.group.visible = true;
+    player.group.scale.set(1, 1, 1);
+    syncPassportUI();
+    updateHud();
+    save();
+  }
+
+  function openCourtVerdict() {
+    if (!$('court-modal').classList.contains('hidden')) return;
+    closeAllModals();
+    if (activeCar) { activeCar.occupied = false; activeCar = null; $('drive-hud').classList.add('hidden'); $('car-btns').classList.add('hidden'); }
+    if (activeBike) { activeBike.occupied = false; activeBike = null; $('bike-btns').classList.add('hidden'); }
+    if (activeShip) { activeShip.occupied = false; activeShip = null; $('ship-btns').classList.add('hidden'); }
+    if (activePlane) { activePlane.occupied = false; activePlane = null; $('plane-btns').classList.add('hidden'); }
+    if (activeHeli) { activeHeli.occupied = false; activeHeli = null; $('plane-btns').classList.add('hidden'); $('drive-hud').classList.add('hidden'); $('alt-row').classList.add('hidden'); }
+    if (world.noltTaxi.active) cancelNoltTaxi(false);
+
+    const stars = Math.max(1, state.wanted || 1);
+    const prisonSec = 10 + stars * 6;
+    const chargesTxt = state.charges.length > 0 ? state.charges.join(', ') : 'Public Disturbance';
+    const nextCount = (state.prisonCount || 0) + 1;
+
+    $('court-case').textContent = `CASE #NV-${1000 + Math.floor(Math.random() * 8999)} · Term #${nextCount}`;
+    $('court-defendant').textContent = `Citizen NVR-88421 (${state.gender === 'female' ? 'F' : 'M'})`;
+    $('court-charges').textContent = chargesTxt;
+    $('court-stars').textContent = '★'.repeat(stars) + '☆'.repeat(5 - stars);
+    $('court-fine').textContent = '$0 (Cash Kept — Items Confiscated)';
+    $('court-sentence').textContent = `${prisonSec} seconds · Prison Record #${nextCount}`;
+    $('court-note').textContent = 'Court Order: Your cash remains safe, but all collected items/weapons are confiscated and this term is logged on your Republic Passport.';
+    $('btn-court-skip').textContent = 'Skip Sentence & Exit Prison Yard';
+
+    $('court-modal').dataset.sec = String(prisonSec);
+    $('court-modal').classList.remove('hidden');
+    sound.playGavel();
+  }
+
+  $('btn-live-map').onclick = () => { unlockAudioOnce(); toggleLiveMap(); };
+  $('btn-close-livemap').onclick = () => { unlockAudioOnce(); toggleLiveMap(); };
+  $('btn-route-home').onclick = () => {
+    unlockAudioOnce();
+    state.routeHome = !state.routeHome;
+    $('btn-route-home').classList.toggle('active', state.routeHome);
+    drawLiveMap();
+    save();
+    say(state.routeHome ? 'Home Villa GPS route visible on map.' : 'Home Villa GPS route hidden.');
+  };
+  $('btn-live-map-zoom').onclick = () => {
+    unlockAudioOnce();
+    state.liveMapCountry = !state.liveMapCountry;
+    $('btn-live-map-zoom').textContent = state.liveMapCountry ? 'Country' : 'City';
+    $('btn-live-map-zoom').classList.toggle('active', state.liveMapCountry);
+    drawLiveMap();
+    save();
+  };
+  $('btn-car-radio').onclick = () => { unlockAudioOnce(); setRadioStation(state.radioStation + 1); };
+  document.querySelectorAll('[data-radio]').forEach((b) => {
+    b.addEventListener('click', () => { unlockAudioOnce(); setRadioStation(Number(b.getAttribute('data-radio'))); });
+  });
+  $('btn-nolt-cancel').onclick = () => { unlockAudioOnce(); cancelNoltTaxi(true); };
+  $('btn-skip-prison').onclick = () => {
+    unlockAudioOnce();
+    if (!state.inPrison) return;
+    releaseFromPrison(false);
+  };
+  $('btn-court-serve').onclick = () => {
+    unlockAudioOnce();
+    const sec = Number($('court-modal').dataset.sec || 15);
+    state.prisonCount = (state.prisonCount || 0) + 1;
+    resetInventoryOnArrest();
+    if (lastCrimeCityId && state.cityCrimes[lastCrimeCityId]) delete state.cityCrimes[lastCrimeCityId];
+    state.hp = 100;
+    state.wanted = 0;
+    state.wantedScore = 0;
+    state.evadeProgress = 0;
+    state.charges = [];
+    dispatchTimer = 0;
+    state.inPrison = true;
+    state.prisonLeft = sec;
+    $('court-modal').classList.add('hidden');
+    const ys = world.prisonComplex.yardSpawn;
+    enterInterior('prison_block', ys);
+    syncPassportUI();
+    updateHud();
+    save();
+    say(`Booked into State Prison (Record #${state.prisonCount}) for ${sec}s! Money kept, items cleared.`);
+  };
+  $('btn-court-skip').onclick = () => {
+    unlockAudioOnce();
+    state.prisonCount = (state.prisonCount || 0) + 1;
+    resetInventoryOnArrest();
+    if (lastCrimeCityId && state.cityCrimes[lastCrimeCityId]) delete state.cityCrimes[lastCrimeCityId];
+    $('court-modal').classList.add('hidden');
+    releaseFromPrison(true);
+  };
 
   $('btn-phone').onclick = () => { unlockAudioOnce(); togglePhoneModal(); };
   $('btn-close-phone').onclick = () => $('phone-modal').classList.add('hidden');
@@ -908,7 +1427,6 @@ import { createWorld } from './src/world.js';
   $('btn-settings').onclick = () => { unlockAudioOnce(); toggleSettingsModal(); };
   $('btn-close-settings').onclick = () => $('settings-modal').classList.add('hidden');
   $('btn-map-zoom').onclick = () => { unlockAudioOnce(); toggleMapZoom(); };
-  $('btn-sprint').onclick = () => { unlockAudioOnce(); toggleSprint(); };
 
   document.querySelectorAll('[data-phone-tab]').forEach((b) => {
     b.addEventListener('click', () => { unlockAudioOnce(); switchPhoneTab(b.getAttribute('data-phone-tab')); });
@@ -1010,6 +1528,17 @@ import { createWorld } from './src/world.js';
     if (activeBike) { activeBike.occupied = false; activeBike = null; $('bike-btns').classList.add('hidden'); }
     if (activeShip) { activeShip.occupied = false; activeShip = null; $('ship-btns').classList.add('hidden'); sound.updateBoat(false, 0); }
 
+    if (activeHeli) {
+      activeHeli.occupied = false;
+      activeHeli.speed = 0;
+      activeHeli = null;
+      $('plane-btns').classList.add('hidden');
+      $('drive-hud').classList.add('hidden');
+      $('alt-row').classList.add('hidden');
+      $('speed-unit').textContent = 'KM/H';
+      player.group.visible = true;
+      sound.updateFlight(false, 0, false);
+    }
     if (activePlane) {
       activePlane.occupied = false;
       activePlane.speed = 0;
@@ -1017,9 +1546,7 @@ import { createWorld } from './src/world.js';
       $('plane-btns').classList.add('hidden');
       $('drive-hud').classList.add('hidden');
       $('alt-row').classList.add('hidden');
-      $('nitro-row').classList.remove('hidden');
       $('speed-unit').textContent = 'KM/H';
-      $('btn-sprint').classList.remove('hidden');
       player.group.visible = true;
       sound.updateFlight(false, 0, false);
     }
@@ -1039,9 +1566,8 @@ import { createWorld } from './src/world.js';
           activeCar = null;
           $('drive-hud').classList.add('hidden');
           $('car-btns').classList.add('hidden');
-          $('btn-sprint').classList.remove('hidden');
           player.group.visible = true;
-          sound.updateDriving(false, 0, false, false);
+          sound.updateDriving(false, 0, false, 'sedan');
         }
         player.x = x;
         player.z = z;
@@ -1076,9 +1602,34 @@ import { createWorld } from './src/world.js';
       } else if (target === 'taxi') {
         const cab = world.cars.find((c) => c.variant === 'taxi');
         if (cab) {
+          closeAllModals();
+          if (activeCar && activeCar !== cab) { activeCar.occupied = false; activeCar = null; }
+          if (activeBike) { activeBike.occupied = false; activeBike = null; $('bike-btns').classList.add('hidden'); }
+          if (activeShip) { activeShip.occupied = false; activeShip = null; $('ship-btns').classList.add('hidden'); sound.updateBoat(false, 0); }
+          if (activePlane) { activePlane.occupied = false; activePlane = null; $('plane-btns').classList.add('hidden'); sound.updateFlight(false, 0, false); }
+          cab.wrecked = false;
+          cab.health = 100;
+          cab.fuel = Math.max(cab.fuel, 95);
+          finishCarBoarding(cab);
           activeWaypoint = { label: 'Metro Cab', x: cab.x, z: cab.z, color: '#facc15' };
-          warpTo(cab.x - 2.6, cab.z, 'Moved near Metro Cab #07 — press E to start driving fares!');
         }
+      } else if (target === 'courier') {
+        closeAllModals();
+        startCourierMission();
+      } else if (target === 'mountain') {
+        closeAllModals();
+        const jeep = world.cars.find((c) => c.variant === 'jeep') || world.cars[0];
+        if (jeep) {
+          jeep.x = 0; jeep.z = -92; jeep.y = surfaceHeightAt(0, -92); jeep.heading = Math.PI;
+          jeep.wrecked = false; jeep.health = 100; jeep.fuel = 100;
+          if (activeCar && activeCar !== jeep) { activeCar.occupied = false; }
+          finishCarBoarding(jeep);
+        }
+        startMountainMission();
+      } else if (target === 'rescue') {
+        closeAllModals();
+        startRescueMission();
+        warpTo(114, 35, 'Board a Yacht at Harbor Marina (E) & sail to the Orange Sea Rescue flare!');
       } else if (target === 'race') {
         activeWaypoint = { label: 'Nurburg Grid', x: world.raceStartPos.x, z: world.raceStartPos.z, color: '#ef4444' };
         warpTo(world.raceStartPos.x, world.raceStartPos.z, 'Arrived at Nurburg Apex Ring Start Grid! Press E to race!', true);
@@ -1169,25 +1720,102 @@ import { createWorld } from './src/world.js';
     });
   });
 
+  $('btn-close-gunshop').onclick = () => $('gunshop-panel').classList.add('hidden');
+  document.querySelectorAll('[data-gun]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      unlockAudioOnce();
+      const item = btn.getAttribute('data-gun');
+      if (item === 'pistol') {
+        if (state.money < 85) { say('You need $85 for the Tactical 9mm Pistol.'); return; }
+        state.money -= 85;
+        state.inv.pistol = 1;
+        state.inv.ammo += 18;
+        state.equippedItem = 'pistol';
+        models.setCharacterWeapon(player, 'pistol');
+        sound.playLatch();
+        say('Bought & Equipped 9mm Pistol (+18 Ammo)! Press X or Click to fire.');
+      } else if (item === 'smg') {
+        if (state.money < 165) { say('You need $165 for the Compact SMG.'); return; }
+        state.money -= 165;
+        state.inv.smg = 1;
+        state.inv.ammo += 36;
+        state.equippedItem = 'smg';
+        models.setCharacterWeapon(player, 'smg');
+        sound.playLatch();
+        say('Bought & Equipped Rapid Compact SMG (+36 Ammo)!');
+      } else if (item === 'ammo') {
+        if (state.money < 35) { say('You need $35 for 40 rounds of ammo.'); return; }
+        state.money -= 35;
+        state.inv.ammo += 40;
+        sound.playCoin();
+        say(`Purchased +40 Ammo! (Total: ${state.inv.ammo})`);
+      } else if (item === 'armor') {
+        if (state.money < 55) { say('You need $55 for the Tactical Vest.'); return; }
+        state.money -= 55;
+        state.hp = clamp100(state.hp + 50);
+        sound.playRepair();
+        say('Equipped Tactical Vest! Health +50');
+      }
+      updateHud();
+      save();
+    });
+  });
+
   $('btn-close-npc').onclick = () => { $('npc-panel').classList.add('hidden'); activeNpc = null; };
   document.querySelectorAll('[data-social]').forEach((btn) => {
     btn.addEventListener('click', () => {
       unlockAudioOnce();
       if (!activeNpc) return;
       const mode = btn.getAttribute('data-social');
+      const npcObj = activeNpc.npcObj || null;
       if (mode === 'chat') {
         state.mood = clamp100(state.mood + 15);
+        if (npcObj) npcObj.friendship = clamp100(npcObj.friendship + 25);
         sound.playCoin();
-        say(`Great conversation with ${activeNpc.npcName}! (Mood +15)`);
+        say(`Great conversation with ${activeNpc.npcName}! (Bond +25, Mood +15)`);
       } else if (mode === 'gig') {
         state.money += 20;
         state.mood = clamp100(state.mood + 8);
+        if (npcObj) npcObj.friendship = clamp100(npcObj.friendship + 25);
         sound.playCoin();
-        say(`Helped ${activeNpc.npcName} with a local task! (+$20)`);
-      } else if (mode === 'tip') {
-        state.mood = clamp100(state.mood + 8);
-        say(`${activeNpc.npcName}: Fly jets at Skyport Aero or race F1 cars at Nurburg Apex Ring!`);
+        say(`Helped ${activeNpc.npcName}! (+$20, +25 Bond)`);
+      } else if (mode === 'friend') {
+        if (npcObj) {
+          npcObj.friendship = clamp100(npcObj.friendship + 30);
+          npcObj.isFriend = true;
+          if (!state.friends.includes(npcObj.id)) state.friends.push(npcObj.id);
+        }
+        state.mood = clamp100(state.mood + 18);
+        sound.playStunt();
+        say(`You and ${activeNpc.npcName} are now Close Friends!`);
+      } else if (mode === 'hangout') {
+        if (npcObj) {
+          npcObj.friendship = clamp100(Math.max(npcObj.friendship + 20, 60));
+          npcObj.isFriend = true;
+          if (!state.friends.includes(npcObj.id)) state.friends.push(npcObj.id);
+          if (state.companionId) {
+            const old = world.npcs.find((n) => n.id === state.companionId);
+            if (old) old.companionActive = false;
+          }
+          state.companionId = npcObj.id;
+          npcObj.companionActive = true;
+          if (npcObj.gender === 'female') {
+            npcObj.isGirlfriend = true;
+            state.girlfriendId = npcObj.id;
+            say(`${npcObj.name} is now your Girlfriend and is hanging out with you!`);
+          } else {
+            say(`${npcObj.name} joined your hangout!`);
+          }
+          sound.playDoor();
+        } else {
+          say(`${activeNpc.npcName} is on shift right now, but enjoyed chatting!`);
+        }
+      } else if (mode === 'dismiss') {
+        if (npcObj) npcObj.companionActive = false;
+        state.companionId = null;
+        say(`Ended hang out with ${activeNpc.npcName}.`);
       }
+
       if (state.questStep === 0) {
         state.questStep = 1;
         state.money += 50;
@@ -1202,10 +1830,18 @@ import { createWorld } from './src/world.js';
 
   // === KEYBOARD & TOUCH INPUT ===
   const keys = {};
-  const touchFlags = { nitro: false, drift: false, climb: false, descend: false, boost: false };
+  const touchFlags = { drift: false, climb: false, descend: false, boost: false };
 
   function unlockAudioOnce() {
     sound.unlock();
+  }
+
+  function jumpPlayer() {
+    if (activeCar || activePlane || activeBike || activeShip || skydiving || elevatorRide || sittingState) return;
+    if (!player.grounded) return;
+    player.vy = 8.4;
+    player.grounded = false;
+    sound.playJump();
   }
 
   window.addEventListener('keydown', (e) => {
@@ -1217,7 +1853,10 @@ import { createWorld } from './src/world.js';
     unlockAudioOnce();
     const k = e.key.toLowerCase();
     keys[k] = true;
-    if (k === 'shift' && !activeCar && !activePlane && !activeBike && !activeShip) syncSprintUI();
+    if (e.key === 'Tab') { e.preventDefault(); toggleLiveMap(); return; }
+    if (k === 'v') { toggleLiveMap(); return; }
+    if (k === 'y') { setRadioStation(state.radioStation + 1); return; }
+    if (k === 'x') { fireWeapon(); return; }
     if (k === 'p') { togglePhoneModal(); return; }
     if (k === 'i') { toggleInventoryModal(); return; }
     if (k === 'm') { toggleMissionsModal(); return; }
@@ -1227,21 +1866,35 @@ import { createWorld } from './src/world.js';
         repairVehicleNow(activeCar, nearRepairGarage ? 35 : 45, nearRepairGarage ? 'MechBot Garage' : 'Roadside MechBot');
         return;
       }
-      if (!activeCar && !activePlane && !activeBike && !activeShip) { toggleSprint(); return; }
     }
     if (k === 'escape') {
-      const anySub = !['missions-modal', 'phone-modal', 'inventory-modal', 'airline-modal', 'cityhall-modal', 'clothes-panel', 'cinema-panel', 'npc-panel'].every((id) => $(id).classList.contains('hidden'));
+      const anySub = !['missions-modal', 'phone-modal', 'inventory-modal', 'airline-modal', 'cityhall-modal', 'clothes-panel', 'cinema-panel', 'gunshop-panel', 'npc-panel'].every((id) => $(id).classList.contains('hidden'));
       if (anySub) closeAllModals();
       else toggleSettingsModal();
       return;
     }
-    if (k === 'e' || k === 'f') {
+    if (k === 'l' && activeCar) {
+      activeCar.lightsOn = !activeCar.lightsOn;
+      const lb = $('btn-lights');
+      if (lb) lb.classList.toggle('active', activeCar.lightsOn);
+      say(activeCar.lightsOn ? 'Headlights ON (L)' : 'Headlights OFF (L)');
+      return;
+    }
+    if (k === 'f') {
+      if (presentBorderPassport()) return;
       if (inDriveThru && activeCar) orderDriveThru('burger');
       else interact();
+      return;
     }
-    if (k === ' ' && !activeCar && !activePlane && !activeBike && !activeShip && matchState.active) {
+    if (k === 'e') {
+      if (inDriveThru && activeCar) orderDriveThru('burger');
+      else interact();
+      return;
+    }
+    if (k === ' ' && !activeCar && !activePlane && !activeHeli && !activeBike && !activeShip) {
       e.preventDefault();
-      kickFootball();
+      if (matchState.active) kickFootball();
+      else jumpPlayer();
     }
     if (inDriveThru) {
       if (k === '1') orderDriveThru('burger');
@@ -1260,7 +1913,6 @@ import { createWorld } from './src/world.js';
   window.addEventListener('keyup', (e) => {
     const k = e.key.toLowerCase();
     keys[k] = false;
-    if (k === 'shift' && !activeCar && !activePlane && !activeBike && !activeShip) syncSprintUI();
   });
 
   function toggleZenMode() {
@@ -1297,6 +1949,8 @@ import { createWorld } from './src/world.js';
   $('btn-audio').onclick = toggleMute;
   $('btn-hud').onclick = toggleZenMode;
   $('hud-restore').onclick = toggleZenMode;
+  $('btn-jump').onclick = () => { unlockAudioOnce(); jumpPlayer(); };
+  $('btn-fire').onclick = () => { unlockAudioOnce(); fireWeapon(); };
   $('btn-kick').onclick = () => { unlockAudioOnce(); kickFootball(); };
   $('btn-bell').onclick = () => { unlockAudioOnce(); sound.playBell(); };
   $('btn-ship-fish').onclick = () => { unlockAudioOnce(); tryCatchFish(); };
@@ -1307,6 +1961,18 @@ import { createWorld } from './src/world.js';
   };
 
   $('btn-horn').onclick = () => { unlockAudioOnce(); sound.playHorn(); };
+  if ($('btn-lights')) {
+    $('btn-lights').onclick = () => {
+      unlockAudioOnce();
+      if (!activeCar) return;
+      activeCar.lightsOn = !activeCar.lightsOn;
+      $('btn-lights').classList.toggle('active', activeCar.lightsOn);
+      say(activeCar.lightsOn ? 'Headlights ON (L)' : 'Headlights OFF (L)');
+    };
+  }
+  if ($('btn-present-id')) {
+    $('btn-present-id').onclick = () => { unlockAudioOnce(); presentBorderPassport(); };
+  }
   const bindHold = (el, flag) => {
     if (!el) return;
     el.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); unlockAudioOnce(); touchFlags[flag] = true; });
@@ -1314,7 +1980,6 @@ import { createWorld } from './src/world.js';
     el.addEventListener('pointercancel', () => { touchFlags[flag] = false; });
     el.addEventListener('pointerleave', () => { touchFlags[flag] = false; });
   };
-  bindHold($('btn-nitro'), 'nitro');
   bindHold($('btn-drift'), 'drift');
   bindHold($('btn-climb'), 'climb');
   bindHold($('btn-descend'), 'descend');
@@ -1368,6 +2033,7 @@ import { createWorld } from './src/world.js';
     if (drag && e.pointerId === drag.id) {
       camYaw -= (e.clientX - drag.x) * 0.0055;
       camPitch = T.MathUtils.clamp(camPitch + (e.clientY - drag.y) * 0.0035, 0.05, 0.72);
+      drag.moved += Math.abs(e.clientX - drag.x) + Math.abs(e.clientY - drag.y);
       drag.x = e.clientX;
       drag.y = e.clientY;
     }
@@ -1375,7 +2041,12 @@ import { createWorld } from './src/world.js';
 
   const endPointer = (e) => {
     if (joyId !== null && e.pointerId === joyId) resetJoy();
-    if (drag && e.pointerId === drag.id) drag = null;
+    if (drag && e.pointerId === drag.id) {
+      if (drag.moved < 8 && isWeaponEquipped() && !activeCar && !activePlane && !activeBike && !activeShip) {
+        fireWeapon();
+      }
+      drag = null;
+    }
   };
   window.addEventListener('pointerup', endPointer);
   window.addEventListener('pointercancel', endPointer);
@@ -1383,7 +2054,7 @@ import { createWorld } from './src/world.js';
   let drag = null;
   renderer.domElement.addEventListener('pointerdown', (e) => {
     unlockAudioOnce();
-    drag = { id: e.pointerId, x: e.clientX, y: e.clientY };
+    drag = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: 0 };
   });
 
   function transitionFade(fn) {
@@ -1408,6 +2079,8 @@ import { createWorld } from './src/world.js';
       player.x = zone.spawnPos.x;
       player.z = zone.spawnPos.z;
       player.y = 0;
+      player.vy = 0;
+      player.grounded = true;
       player.heading = Math.PI;
       player.group.position.set(player.x, 0, player.z);
       player.group.visible = false; // Automatic 1st-Person Interior Camera!
@@ -1421,7 +2094,11 @@ import { createWorld } from './src/world.js';
         say('First-Person View Active Indoors! Welcome Home (+$50). Collect 3 Golden Stars.');
       } else {
         const titles = {
-          home: 'Home Villa',
+          home: 'Home Villa (2 Floors)',
+          house_multi: 'Residence (2 Floors)',
+          tower_multi: 'Tower Lobby (2 Floors)',
+          police_hq: 'Novaterra Police HQ',
+          prison_block: 'State Prison Cellblock',
           shop: 'FreshMart',
           cafe: 'Horizon Café',
           clothes: 'Aura Boutique',
@@ -1438,6 +2115,10 @@ import { createWorld } from './src/world.js';
 
   function exitInterior() {
     if (!activeInterior) return;
+    if (activeInterior.key === 'prison_block' && state.inPrison && state.prisonLeft > 0) {
+      say(`Cellblock Locked! ${Math.ceil(state.prisonLeft)}s remaining — wait or rest on Bunk to skip.`);
+      return;
+    }
     closeAllModals();
     sittingState = null;
     models.setCharacterPose(player, 'stand');
@@ -1449,6 +2130,8 @@ import { createWorld } from './src/world.js';
       player.x = ret.x;
       player.z = ret.z;
       player.y = surfaceHeightAt(ret.x, ret.z);
+      player.vy = 0;
+      player.grounded = true;
       player.heading = 0;
       player.group.visible = true;
       player.group.position.set(player.x, player.y, player.z);
@@ -1470,22 +2153,59 @@ import { createWorld } from './src/world.js';
     $('drive-hud').classList.remove('hidden');
     $('car-btns').classList.remove('hidden');
     $('plane-btns').classList.add('hidden');
-    $('btn-sprint').classList.add('hidden');
-    $('nitro-row').classList.remove('hidden');
     $('alt-row').classList.add('hidden');
     $('speed-unit').textContent = 'KM/H';
     $('action').textContent = 'Exit Car (E)';
+    const lb = $('btn-lights');
+    if (lb) lb.classList.toggle('active', !!car.lightsOn);
 
     if (state.questStep === 1) {
       state.questStep = 2;
       state.money += 40;
       say(`Driving ${car.name}! (+$40) Visit Home Villa next.`);
     } else {
-      say(`Driving ${car.name} — Shift: Nitro · Space: Drift`);
+      say(`Driving ${car.name} — Space: Drift · L: Lights · Y: FM Radio`);
     }
     if (car.variant === 'taxi' && !taxiMission) startTaxiFare();
     updateHud();
     save();
+  }
+
+  function finishHeliBoarding(heli) {
+    activeHeli = heli;
+    heli.occupied = true;
+    player.group.visible = false;
+    models.setCharacterPose(player, 'stand');
+    sound.playLatch();
+    $('drive-hud').classList.remove('hidden');
+    $('car-btns').classList.add('hidden');
+    $('bike-btns').classList.add('hidden');
+    $('ship-btns').classList.add('hidden');
+    $('plane-btns').classList.remove('hidden');
+    $('alt-row').classList.remove('hidden');
+    $('speed-unit').textContent = 'KM/H';
+    $('action').textContent = 'Exit / Parachute (E)';
+    say(`Piloting ${heli.name}! Q/Space: Ascend · Z: Descend · Land on ANY flat building rooftop!`);
+  }
+
+  function presentBorderPassport() {
+    const fx = activeCar ? activeCar.x : (activeBike ? activeBike.x : player.x);
+    const fz = activeCar ? activeCar.z : (activeBike ? activeBike.z : player.z);
+    for (const bg of world.borderGates) {
+      if (Math.hypot(fx - bg.x, fz - bg.z) < 20) {
+        if (state.inv.passport > 0) {
+          bg.verified = true;
+          bg.passedIllegal = false;
+          sound.playBeep(true);
+          say(`Border Control (${bg.label}): Passport Verified — Gate Opening!`);
+        } else {
+          sound.playBeep(false);
+          say('Border Control: Passport Missing!');
+        }
+        return true;
+      }
+    }
+    return false;
   }
 
   function finishPlaneBoarding(plane) {
@@ -1498,8 +2218,6 @@ import { createWorld } from './src/world.js';
     $('drive-hud').classList.remove('hidden');
     $('car-btns').classList.add('hidden');
     $('plane-btns').classList.remove('hidden');
-    $('btn-sprint').classList.add('hidden');
-    $('nitro-row').classList.add('hidden');
     $('alt-row').classList.remove('hidden');
     $('speed-unit').textContent = 'KTS';
     $('action').textContent = 'Exit / Parachute (E)';
@@ -1520,7 +2238,6 @@ import { createWorld } from './src/world.js';
     player.group.visible = true;
     sound.playBell();
     $('bike-btns').classList.remove('hidden');
-    $('btn-sprint').classList.add('hidden');
     $('action').textContent = 'Dismount Bike (E)';
     if (state.questStep === 1) {
       state.questStep = 2;
@@ -1542,8 +2259,6 @@ import { createWorld } from './src/world.js';
     $('plane-btns').classList.add('hidden');
     $('bike-btns').classList.add('hidden');
     $('ship-btns').classList.remove('hidden');
-    $('btn-sprint').classList.add('hidden');
-    $('nitro-row').classList.add('hidden');
     $('alt-row').classList.add('hidden');
     $('speed-unit').textContent = 'KTS';
     $('action').textContent = 'Disembark Shore (E)';
@@ -1578,7 +2293,6 @@ import { createWorld } from './src/world.js';
       activeBike.occupied = false;
       activeBike = null;
       $('bike-btns').classList.add('hidden');
-      $('btn-sprint').classList.remove('hidden');
       $('action').textContent = 'Interact (E)';
       say('Dismounted bicycle.');
       return;
@@ -1601,17 +2315,60 @@ import { createWorld } from './src/world.js';
       player.group.position.set(player.x, player.y, player.z);
       $('drive-hud').classList.add('hidden');
       $('ship-btns').classList.add('hidden');
-      $('nitro-row').classList.remove('hidden');
       $('speed-unit').textContent = 'KM/H';
-      $('btn-sprint').classList.remove('hidden');
       $('action').textContent = 'Interact (E)';
       say('Disembarked onto shore.');
       return;
     }
 
     // Airplane Controls (Exit on tarmac OR Parachute Eject mid-air!)
+    if (activeHeli) {
+      const groundY = surfaceHeightAt(activeHeli.x, activeHeli.z, true);
+      const alt = activeHeli.y - groundY;
+      if (alt > 3.5) {
+        player.x = activeHeli.x - Math.cos(activeHeli.heading) * 2.8;
+        player.z = activeHeli.z + Math.sin(activeHeli.heading) * 2.8;
+        player.y = activeHeli.y - 0.5;
+        player.vy = -2.0;
+        player.heading = activeHeli.heading;
+        player.group.visible = true;
+        player.parachuteGroup.visible = true;
+        player.group.position.set(player.x, player.y, player.z);
+        skydiving = true;
+        activeHeli.occupied = false;
+        activeHeli = null;
+        $('drive-hud').classList.add('hidden');
+        $('plane-btns').classList.add('hidden');
+        $('alt-row').classList.add('hidden');
+        $('action').textContent = 'Interact (E)';
+        sound.updateFlight(false, 0, false);
+        say('Parachute deployed from helicopter!');
+        return;
+      }
+      activeHeli.speed = 0;
+      activeHeli.vy = 0;
+      const sideX = Math.cos(activeHeli.heading) * 3.0;
+      const sideZ = -Math.sin(activeHeli.heading) * 3.0;
+      player.x = T.MathUtils.clamp(activeHeli.x - sideX, -1080, 1080);
+      player.z = T.MathUtils.clamp(activeHeli.z + sideZ, -1080, 1080);
+      player.y = surfaceHeightAt(player.x, player.z, true);
+      player.grounded = true;
+      player.group.visible = true;
+      player.group.position.set(player.x, player.y, player.z);
+      activeHeli.occupied = false;
+      activeHeli = null;
+      $('drive-hud').classList.add('hidden');
+      $('plane-btns').classList.add('hidden');
+      $('alt-row').classList.add('hidden');
+      $('action').textContent = 'Interact (E)';
+      sound.updateFlight(false, 0, false);
+      sound.playLatch();
+      say(player.y > 4 ? 'Stepped out onto Building Rooftop!' : 'Exited helicopter.');
+      return;
+    }
+
     if (activePlane) {
-      const groundY = surfaceHeightAt(activePlane.x, activePlane.z);
+      const groundY = surfaceHeightAt(activePlane.x, activePlane.z, true);
       const alt = activePlane.y - groundY;
       if (alt > 3.5) {
         player.x = activePlane.x - Math.cos(activePlane.heading) * 3.0;
@@ -1629,9 +2386,7 @@ import { createWorld } from './src/world.js';
         $('drive-hud').classList.add('hidden');
         $('plane-btns').classList.add('hidden');
         $('alt-row').classList.add('hidden');
-        $('nitro-row').classList.remove('hidden');
         $('speed-unit').textContent = 'KM/H';
-        $('btn-sprint').classList.remove('hidden');
         $('action').textContent = 'Interact (E)';
         sound.updateFlight(false, 0, false);
         say('Parachute deployed! Steer glide with WASD / Joystick.');
@@ -1643,7 +2398,7 @@ import { createWorld } from './src/world.js';
       const sideZ = -Math.sin(activePlane.heading) * 4.2;
       player.x = T.MathUtils.clamp(activePlane.x - sideX, -1080, 1080);
       player.z = T.MathUtils.clamp(activePlane.z + sideZ, -1080, 1080);
-      player.y = surfaceHeightAt(player.x, player.z);
+      player.y = surfaceHeightAt(player.x, player.z, true);
       player.group.visible = true;
       player.group.position.set(player.x, player.y, player.z);
       activePlane.occupied = false;
@@ -1651,9 +2406,7 @@ import { createWorld } from './src/world.js';
       $('drive-hud').classList.add('hidden');
       $('plane-btns').classList.add('hidden');
       $('alt-row').classList.add('hidden');
-      $('nitro-row').classList.remove('hidden');
       $('speed-unit').textContent = 'KM/H';
-      $('btn-sprint').classList.remove('hidden');
       $('action').textContent = 'Interact (E)';
       sound.updateFlight(false, 0, false);
       sound.playLatch();
@@ -1708,9 +2461,8 @@ import { createWorld } from './src/world.js';
       }
       $('drive-hud').classList.add('hidden');
       $('car-btns').classList.add('hidden');
-      $('btn-sprint').classList.remove('hidden');
       $('action').textContent = 'Interact (E)';
-      sound.updateDriving(false, 0, false, false);
+      sound.updateDriving(false, 0, false, 'sedan');
       return;
     }
 
@@ -1733,11 +2485,35 @@ import { createWorld } from './src/world.js';
       entryAnim = { kind: 'plane', vehicle: near.plane, stage: 'walk', timer: 0 };
       return;
     }
+    if (near.type === 'heli') {
+      finishHeliBoarding(near.heli);
+      return;
+    }
 
     if (near.type === 'enter_interior') { enterInterior(near.interiorKey, near.exitReturnPos); return; }
     if (near.type === 'exit_interior') { exitInterior(); return; }
     if (near.type === 'clothes_rack') { $('clothes-panel').classList.remove('hidden'); return; }
     if (near.type === 'cinema_screen' || near.type === 'cinema_counter') { $('cinema-panel').classList.remove('hidden'); return; }
+    if (near.type === 'gun_shop') { $('gunshop-panel').classList.remove('hidden'); return; }
+    if (near.type === 'prison_desk') {
+      if (state.inPrison && state.prisonLeft > 0) {
+        if (state.money >= 35) { state.money -= 35; releaseFromPrison(true); }
+        else releaseFromPrison(false);
+      } else {
+        say('Warden Davis: Your record is clean — you are free to leave.');
+      }
+      return;
+    }
+    if (near.type === 'prison_bunk') {
+      if (state.inPrison && state.prisonLeft > 0) releaseFromPrison(false);
+      else {
+        state.energy = clamp100(state.energy + 35);
+        say('Rested on cell bunk. Energy +35');
+        updateHud();
+        save();
+      }
+      return;
+    }
 
     if (near.type === 'airline_counter') {
       renderAirlineModal();
@@ -1903,10 +2679,19 @@ import { createWorld } from './src/world.js';
       say('Refreshed by the Neon Fountain!');
     } else if (near.type === 'npc') {
       activeNpc = near;
+      const nObj = near.npcObj;
+      const bond = nObj ? Math.round(nObj.friendship) : 20;
+      const status = nObj?.isGirlfriend ? 'Girlfriend' : (nObj?.isFriend ? 'Close Friend' : 'Citizen');
       $('npc-title').textContent = `${near.npcName} · ${near.npcRole || 'Citizen'}`;
+      $('npc-rel').textContent = `${status} (${bond}/100)`;
       $('npc-quote').textContent = near.isRobot
-        ? `Beep-boop! ${near.npcName} online and keeping Novaterra clean.`
-        : `Hey there! Try ChatsApp on your Phone (P) or sail Yachts from the Harbor Marina!`;
+        ? `Beep-boop! ${near.npcName} online and keeping Novaterra running smoothly.`
+        : nObj?.isGirlfriend
+          ? `Hey! Ready to explore Novaterra together? Let's grab coffee or cruise the highways!`
+          : `Hey there! We can become friends, hang out around the city, or race at Apex Arena!`;
+      $('btn-npc-hangout').textContent = nObj?.gender === 'female' ? 'Ask Out / Hang Out Together' : 'Hang Out Together';
+      $('btn-npc-hangout').classList.toggle('hidden', !nObj || !!nObj.companionActive);
+      $('btn-npc-dismiss').classList.toggle('hidden', !(nObj && nObj.companionActive));
       $('npc-panel').classList.remove('hidden');
     }
     updateHud();
@@ -1940,11 +2725,36 @@ import { createWorld } from './src/world.js';
     save();
   }
 
+  function getInteriorFloorY(zone, x, z, curY) {
+    if (!zone) return 0;
+    if (zone.stairRegions) {
+      for (const sr of zone.stairRegions) {
+        if (x >= sr.minX && x <= sr.maxX) {
+          const zMin = Math.min(sr.startZ, sr.endZ) - 0.35;
+          const zMax = Math.max(sr.startZ, sr.endZ) + 0.35;
+          if (z >= zMin && z <= zMax) {
+            const t = T.MathUtils.clamp((z - sr.startZ) / (sr.endZ - sr.startZ), 0, 1);
+            return t * sr.topY;
+          }
+        }
+      }
+    }
+    if (zone.upperDecks) {
+      for (const ud of zone.upperDecks) {
+        if (curY >= ud.y - 1.2 && x >= ud.minX && x <= ud.maxX && z >= ud.minZ && z <= ud.maxZ) {
+          return ud.y;
+        }
+      }
+    }
+    return 0;
+  }
+
   function resolveRectColliders(x, z, radius, colliders) {
     let rx = x;
     let rz = z;
     let hit = false;
     for (const b of colliders) {
+      if (b.maxY !== undefined && player.y >= b.maxY - 0.25) continue;
       const cx = T.MathUtils.clamp(rx, b.minX, b.maxX);
       const cz = T.MathUtils.clamp(rz, b.minZ, b.maxZ);
       const dx = rx - cx;
@@ -2028,8 +2838,8 @@ import { createWorld } from './src/world.js';
         }
       }
 
-      for (let listIdx = 0; listIdx < 2; listIdx++) {
-        const arr = listIdx === 0 ? world.cars : world.trafficCars;
+      for (let listIdx = 0; listIdx < 3; listIdx++) {
+        const arr = listIdx === 0 ? world.cars : listIdx === 1 ? world.trafficCars : world.policePatrols;
         for (const other of arr) {
           if (!other || other === car) continue;
           if (Math.abs((other.y || 0) - selfY) > 2.4) continue;
@@ -2053,8 +2863,8 @@ import { createWorld } from './src/world.js';
             const nxNorm = dx / d;
             const nzNorm = dz / d;
             const push = minD - d;
-            rx += nxNorm * push;
-            rz += nzNorm * push;
+            rx += nxNorm * push * 0.72;
+            rz += nzNorm * push * 0.72;
             normX = nxNorm;
             normZ = nzNorm;
             hitWorldX = ox + nxNorm * oRad;
@@ -2068,88 +2878,80 @@ import { createWorld } from './src/world.js';
     return { x: rx, z: rz, hit, normX, normZ, hitWorldX, hitWorldZ, otherCar };
   }
 
-  // === DUAL-MODE GPS MAP RENDERER (LOCAL & 15-CITY COUNTRY OVERVIEW) ===
+  // === DUAL-MODE GPS MAP RENDERER (MINIMAP + FLOATING LIVE MAP + HOME ROUTE) ===
   const mapCanvas = $('minimap');
   const mapCtx = mapCanvas.getContext('2d');
+  const liveMapCanvas = $('live-map-canvas');
+  const liveMapCtx = liveMapCanvas.getContext('2d');
   const mapCoordsEl = $('map-coords');
   let mapTimer = 0;
 
-  function drawMinimap() {
-    const W = mapCanvas.width;
-    const H = mapCanvas.height;
+  function drawGpsCanvas(canvasEl, ctx, px, pz, heading, isCountry, showHomeRoute) {
+    const W = canvasEl.width;
+    const H = canvasEl.height;
     const half = W / 2;
 
     if (activeInterior) {
-      mapCtx.fillStyle = '#131d29';
-      mapCtx.fillRect(0, 0, W, H);
-      mapCtx.strokeStyle = '#38bdf8';
-      mapCtx.lineWidth = 2;
-      mapCtx.strokeRect(20, 26, W - 40, H - 52);
+      ctx.fillStyle = '#131d29';
+      ctx.fillRect(0, 0, W, H);
+      ctx.strokeStyle = '#38bdf8';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(20, 26, W - 40, H - 52);
       const z = activeInterior.zone;
-      const px = half + ((player.x - z.originX) / (z.halfW * 2)) * (W - 50);
-      const py = half + ((player.z - z.originZ) / (z.halfD * 2)) * (H - 60);
-      mapCtx.fillStyle = '#fbbf24';
-      mapCtx.beginPath();
-      mapCtx.arc(px, py, 5, 0, Math.PI * 2);
-      mapCtx.fill();
-      mapCtx.fillStyle = '#cbd5e1';
-      mapCtx.font = '600 10px sans-serif';
-      mapCtx.textAlign = 'center';
-      mapCtx.fillText('Interior View', half, 17);
-      mapCoordsEl.textContent = 'Indoors';
+      const ipx = half + ((player.x - z.originX) / (z.halfW * 2)) * (W - 50);
+      const ipy = half + ((player.z - z.originZ) / (z.halfD * 2)) * (H - 60);
+      ctx.fillStyle = '#fbbf24';
+      ctx.beginPath();
+      ctx.arc(ipx, ipy, 5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#cbd5e1';
+      ctx.font = '600 11px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(`Interior · ${player.y > 2 ? '2F Upper Floor' : '1F Ground'}`, half, 17);
       return;
     }
 
-    const px = activePlane ? activePlane.x : (activeCar ? activeCar.x : player.x);
-    const pz = activePlane ? activePlane.z : (activeCar ? activeCar.z : player.z);
-    const h = activePlane ? activePlane.heading : (activeCar ? activeCar.heading : player.heading);
-
-    const isCountry = mapZoomMode === 'country';
-    const minX = isCountry ? -820 : px - 165;
-    const maxX = isCountry ? 780 : px + 165;
-    const minZ = isCountry ? -720 : pz - 165;
-    const maxZ = isCountry ? 720 : pz + 165;
+    const span = isCountry ? 740 : 175;
+    const minX = isCountry ? -820 : px - span;
+    const maxX = isCountry ? 780 : px + span;
+    const minZ = isCountry ? -720 : pz - span;
+    const maxZ = isCountry ? 720 : pz + span;
 
     const toMapX = (wx) => ((wx - minX) / (maxX - minX)) * W;
     const toMapY = (wz) => ((wz - minZ) / (maxZ - minZ)) * H;
 
-    // Terrain Base
-    mapCtx.fillStyle = '#193226';
-    mapCtx.fillRect(0, 0, W, H);
+    ctx.fillStyle = '#193226';
+    ctx.fillRect(0, 0, W, H);
 
-    // Sea Islands & Sunvale/Sapphire Archipelago on GPS Map
     const seaX = toMapX(110);
     if (seaX < W) {
-      mapCtx.fillStyle = '#134e7e';
-      mapCtx.fillRect(Math.max(0, seaX), toMapY(95), W - Math.max(0, seaX), H);
-      mapCtx.fillRect(toMapX(325), 0, W, H);
+      ctx.fillStyle = '#134e7e';
+      ctx.fillRect(Math.max(0, seaX), toMapY(95), W - Math.max(0, seaX), H);
+      ctx.fillRect(toMapX(325), 0, W, H);
     }
-    mapCtx.fillStyle = '#265c42';
+    ctx.fillStyle = '#265c42';
     for (const isl of world.extraIslands) {
-      mapCtx.fillRect(toMapX(isl.cx - isl.half), toMapY(isl.cz - isl.half), Math.max(4, toMapX(isl.cx + isl.half) - toMapX(isl.cx - isl.half)), Math.max(4, toMapY(isl.cz + isl.half) - toMapY(isl.cz - isl.half)));
+      ctx.fillRect(toMapX(isl.cx - isl.half), toMapY(isl.cz - isl.half), Math.max(4, toMapX(isl.cx + isl.half) - toMapX(isl.cx - isl.half)), Math.max(4, toMapY(isl.cz + isl.half) - toMapY(isl.cz - isl.half)));
     }
     for (const [icx, icz] of [[460, 240], [520, -10]]) {
-      mapCtx.fillRect(toMapX(icx - 62), toMapY(icz - 62), Math.max(5, toMapX(icx + 62) - toMapX(icx - 62)), Math.max(5, toMapY(icz + 62) - toMapY(icz - 62)));
+      ctx.fillRect(toMapX(icx - 62), toMapY(icz - 62), Math.max(5, toMapX(icx + 62) - toMapX(icx - 62)), Math.max(5, toMapY(icz + 62) - toMapY(icz - 62)));
     }
 
-    // Coastal Bay & Emerald Port Island
-    mapCtx.fillStyle = '#14497a';
-    mapCtx.fillRect(toMapX(106), toMapY(-130), toMapX(178) - toMapX(106), toMapY(130) - toMapY(-130));
-    mapCtx.fillStyle = '#265c42';
-    mapCtx.fillRect(toMapX(170), toMapY(-65), toMapX(300) - toMapX(170), toMapY(65) - toMapY(-65));
+    ctx.fillStyle = '#14497a';
+    ctx.fillRect(toMapX(106), toMapY(-130), toMapX(178) - toMapX(106), toMapY(130) - toMapY(-130));
+    ctx.fillStyle = '#265c42';
+    ctx.fillRect(toMapX(170), toMapY(-65), toMapX(300) - toMapX(170), toMapY(65) - toMapY(-65));
 
-    // Timberpeak Alpine Shading
-    mapCtx.fillStyle = '#334844';
-    mapCtx.fillRect(toMapX(-145), toMapY(-288), toMapX(145) - toMapX(-145), toMapY(-95) - toMapY(-288));
+    ctx.fillStyle = '#334844';
+    ctx.fillRect(toMapX(-145), toMapY(-288), toMapX(145) - toMapX(-145), toMapY(-95) - toMapY(-288));
 
-    // Interstate Country Highways
-    mapCtx.strokeStyle = '#475569';
-    mapCtx.lineWidth = isCountry ? 1.8 : 3.4;
+    ctx.strokeStyle = '#475569';
+    ctx.lineWidth = isCountry ? 1.8 : 3.4;
     const drawHw = (x1, z1, x2, z2) => {
-      mapCtx.beginPath();
-      mapCtx.moveTo(toMapX(x1), toMapY(z1));
-      mapCtx.lineTo(toMapX(x2), toMapY(z2));
-      mapCtx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(toMapX(x1), toMapY(z1));
+      ctx.lineTo(toMapX(x2), toMapY(z2));
+      ctx.stroke();
     };
     drawHw(-720, 0, 560, 0);
     drawHw(0, -600, 0, 560);
@@ -2159,115 +2961,782 @@ import { createWorld } from './src/world.js';
     drawHw(480, -560, 480, 540);
     drawHw(0, -245, 280, -245);
 
-    // Capital Downtown Road Grid
-    mapCtx.fillStyle = '#3b4a5e';
+    ctx.fillStyle = '#3b4a5e';
     for (const ro of world.roadOffsets) {
-      mapCtx.fillRect(toMapX(ro) - 1.4, toMapY(-95), 2.8, toMapY(95) - toMapY(-95));
-      mapCtx.fillRect(toMapX(-95), toMapY(ro) - 1.4, toMapX(95) - toMapX(-95), 2.8);
+      ctx.fillRect(toMapX(ro) - 1.4, toMapY(-95), 2.8, toMapY(95) - toMapY(-95));
+      ctx.fillRect(toMapX(-95), toMapY(ro) - 1.4, toMapX(95) - toMapX(-95), 2.8);
     }
 
-    // Nurburg Apex Ring Loop
-    mapCtx.strokeStyle = '#ef4444';
-    mapCtx.lineWidth = 2.0;
-    mapCtx.beginPath();
+    ctx.strokeStyle = '#ef4444';
+    ctx.lineWidth = 2.0;
+    ctx.beginPath();
     for (let i = 0; i <= 40; i++) {
       const p = world.raceCurve.getPointAt((i % 40) / 40);
-      if (i === 0) mapCtx.moveTo(toMapX(p.x), toMapY(p.z));
-      else mapCtx.lineTo(toMapX(p.x), toMapY(p.z));
+      if (i === 0) ctx.moveTo(toMapX(p.x), toMapY(p.z));
+      else ctx.lineTo(toMapX(p.x), toMapY(p.z));
     }
-    mapCtx.stroke();
+    ctx.stroke();
 
-    // Skyport Airport Runway + Apex Arena Pitch
-    mapCtx.fillStyle = '#94a3b8';
-    mapCtx.fillRect(toMapX(269), toMapY(-350), Math.max(3, toMapX(291) - toMapX(269)), Math.max(8, toMapY(-140) - toMapY(-350)));
-    mapCtx.fillStyle = '#15803d';
-    mapCtx.fillRect(toMapX(-22), toMapY(211), Math.max(6, toMapX(22) - toMapX(-22)), Math.max(5, toMapY(239) - toMapY(211)));
+    ctx.fillStyle = '#94a3b8';
+    ctx.fillRect(toMapX(269), toMapY(-350), Math.max(3, toMapX(291) - toMapX(269)), Math.max(8, toMapY(-140) - toMapY(-350)));
+    ctx.fillStyle = '#15803d';
+    ctx.fillRect(toMapX(-22), toMapY(211), Math.max(6, toMapX(22) - toMapX(-22)), Math.max(5, toMapY(239) - toMapY(211)));
 
-    // 15 Cities + Extra Archipelago Dots & Labels
-    mapCtx.font = isCountry ? '600 7px sans-serif' : '600 8px sans-serif';
-    mapCtx.textAlign = 'center';
+    // VoltFuel stations + Police HQ + State Prison markers
+    for (const fs of world.fuelStations) {
+      const fx = toMapX(fs.triggerPos.x);
+      const fy = toMapY(fs.triggerPos.z);
+      if (fx >= 0 && fx <= W && fy >= 0 && fy <= H) {
+        ctx.fillStyle = '#22c55e';
+        ctx.fillRect(fx - 2.5, fy - 2.5, 5, 5);
+      }
+    }
+    ctx.fillStyle = '#3b82f6';
+    ctx.fillRect(toMapX(58) - 3.5, toMapY(108) - 3.5, 7, 7);
+    ctx.fillStyle = '#f97316';
+    ctx.fillRect(toMapX(-56) - 3.5, toMapY(166) - 3.5, 7, 7);
+
+    // City labels
+    ctx.font = isCountry ? '600 7px sans-serif' : '600 8px sans-serif';
+    ctx.textAlign = 'center';
     for (const city of [...world.cities, ...world.extraIslands]) {
       const mx = toMapX(city.cx);
       const my = toMapY(city.cz);
       if (mx < -25 || mx > W + 25 || my < -15 || my > H + 15) continue;
-      mapCtx.fillStyle = city.color || '#34d399';
-      mapCtx.beginPath();
-      mapCtx.arc(mx, my, isCountry ? 2.6 : 3.5, 0, Math.PI * 2);
-      mapCtx.fill();
-      mapCtx.fillStyle = '#e2e8f0';
-      mapCtx.fillText(city.name.replace(' City', '').replace(' Town', '').replace(' Island', ''), mx, my - 4.5);
+      ctx.fillStyle = city.color || '#34d399';
+      ctx.beginPath();
+      ctx.arc(mx, my, isCountry ? 2.6 : 3.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#e2e8f0';
+      ctx.fillText(city.name.replace(' City', '').replace(' Town', '').replace(' Island', ''), mx, my - 4.5);
     }
 
-    // Drivable Cars, Ships & Parked Planes
     for (const car of world.cars) {
       if (car.occupied) continue;
       const cx = toMapX(car.x);
       const cy = toMapY(car.z);
       if (cx < 0 || cx > W || cy < 0 || cy > H) continue;
-      mapCtx.fillStyle = car.variant === 'taxi' ? '#facc15' : '#94a3b8';
-      mapCtx.fillRect(cx - 1.5, cy - 1.5, 3, 3);
+      ctx.fillStyle = car.variant === 'taxi' ? '#facc15' : '#94a3b8';
+      ctx.fillRect(cx - 1.5, cy - 1.5, 3, 3);
     }
     for (const sh of world.ships) {
       if (sh.occupied) continue;
       const sx = toMapX(sh.x);
       const sy = toMapY(sh.z);
       if (sx < 0 || sx > W || sy < 0 || sy > H) continue;
-      mapCtx.fillStyle = '#fbbf24';
-      mapCtx.fillRect(sx - 2, sy - 2, 4, 4);
+      ctx.fillStyle = '#fbbf24';
+      ctx.fillRect(sx - 2, sy - 2, 4, 4);
     }
     for (const pl of world.flyablePlanes) {
       if (pl.occupied) continue;
       const ax = toMapX(pl.x);
       const ay = toMapY(pl.z);
       if (ax < 0 || ax > W || ay < 0 || ay > H) continue;
-      mapCtx.fillStyle = '#38bdf8';
-      mapCtx.fillRect(ax - 2, ay - 2, 4, 4);
+      ctx.fillStyle = '#38bdf8';
+      ctx.fillRect(ax - 2, ay - 2, 4, 4);
     }
 
-    // Active Waypoint / Taxi Route
+    // Active Nolt Taxi Blip
+    if (world.noltTaxi.active) {
+      const nx = toMapX(world.noltTaxi.x);
+      const ny = toMapY(world.noltTaxi.z);
+      ctx.fillStyle = '#10b981';
+      ctx.beginPath();
+      ctx.arc(nx, ny, 4, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Police Cruiser & 5-Star Helicopter Blips
+    if (state.wanted > 0) {
+      for (const pc of world.policePatrols) {
+        if (pc.disabled) continue;
+        ctx.fillStyle = Math.floor(elapsed * 6) % 2 === 0 ? '#ef4444' : '#3b82f6';
+        ctx.beginPath();
+        ctx.arc(toMapX(pc.x), toMapY(pc.z), 3.4, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      if (world.policeHeli.active) {
+        ctx.strokeStyle = '#ef4444';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.arc(toMapX(world.policeHeli.x), toMapY(world.policeHeli.z), 5, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      if (world.policeTank && world.policeTank.active) {
+        ctx.fillStyle = '#ef4444';
+        ctx.fillRect(toMapX(world.policeTank.x) - 4, toMapY(world.policeTank.z) - 4, 8, 8);
+      }
+    }
+    if (world.flyableHelis) {
+      ctx.fillStyle = '#38bdf8';
+      for (const h of world.flyableHelis) {
+        ctx.fillText('H', toMapX(h.x) - 3, toMapY(h.z) + 3);
+      }
+    }
+
+    // Home Villa GPS Marker & Route Line (-18, -19)
+    const homeX = -18;
+    const homeZ = -19;
+    const hx = toMapX(homeX);
+    const hy = toMapY(homeZ);
+    if (showHomeRoute) {
+      ctx.strokeStyle = '#34d399';
+      ctx.lineWidth = 1.8;
+      ctx.setLineDash([4, 3]);
+      ctx.beginPath();
+      ctx.moveTo(toMapX(px), toMapY(pz));
+      ctx.lineTo(hx, hy);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+    ctx.fillStyle = '#f59e0b';
+    ctx.fillRect(hx - 4, hy - 3, 8, 6);
+    ctx.beginPath();
+    ctx.moveTo(hx - 5, hy - 3);
+    ctx.lineTo(hx, hy - 7);
+    ctx.lineTo(hx + 5, hy - 3);
+    ctx.closePath();
+    ctx.fill();
+
+    const missionPt = activeSideMission
+      ? (activeSideMission.stage === 'pickup' ? activeSideMission.pickup : activeSideMission.dropoff)
+      : null;
     const guideTarget = taxiMission
       ? (taxiMission.stage === 'pickup' ? taxiMission.pickup : taxiMission.dropoff)
-      : activeWaypoint;
+      : (missionPt || activeWaypoint);
     if (guideTarget) {
       const tx = toMapX(guideTarget.x);
       const ty = toMapY(guideTarget.z);
-      mapCtx.strokeStyle = taxiMission ? (taxiMission.stage === 'pickup' ? '#22c55e' : '#facc15') : (guideTarget.color || '#38bdf8');
-      mapCtx.lineWidth = 1.6;
-      mapCtx.setLineDash([4, 3]);
-      mapCtx.beginPath();
-      mapCtx.moveTo(toMapX(px), toMapY(pz));
-      mapCtx.lineTo(tx, ty);
-      mapCtx.stroke();
-      mapCtx.setLineDash([]);
-      mapCtx.fillStyle = mapCtx.strokeStyle;
-      mapCtx.beginPath();
-      mapCtx.arc(tx, ty, 4, 0, Math.PI * 2);
-      mapCtx.fill();
+      ctx.strokeStyle = taxiMission
+        ? (taxiMission.stage === 'pickup' ? '#22c55e' : '#facc15')
+        : (activeSideMission ? '#38bdf8' : (guideTarget.color || '#38bdf8'));
+      ctx.lineWidth = 1.6;
+      ctx.setLineDash([4, 3]);
+      ctx.beginPath();
+      ctx.moveTo(toMapX(px), toMapY(pz));
+      ctx.lineTo(tx, ty);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = ctx.strokeStyle;
+      ctx.beginPath();
+      ctx.arc(tx, ty, 4, 0, Math.PI * 2);
+      ctx.fill();
     }
 
-    // High-Visibility Player Marker (Ring + Directional Arrow)
     const mx = T.MathUtils.clamp(toMapX(px), 6, W - 6);
     const my = T.MathUtils.clamp(toMapY(pz), 6, H - 6);
-    mapCtx.strokeStyle = '#38bdf8';
-    mapCtx.lineWidth = 1.6;
-    mapCtx.beginPath();
-    mapCtx.arc(mx, my, 8, 0, Math.PI * 2);
-    mapCtx.stroke();
+    ctx.strokeStyle = '#38bdf8';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.arc(mx, my, 8, 0, Math.PI * 2);
+    ctx.stroke();
 
-    mapCtx.save();
-    mapCtx.translate(mx, my);
-    mapCtx.rotate(-h + Math.PI);
-    mapCtx.fillStyle = '#ffffff';
-    mapCtx.beginPath();
-    mapCtx.moveTo(0, -6);
-    mapCtx.lineTo(4.2, 4.5);
-    mapCtx.lineTo(0, 2.0);
-    mapCtx.lineTo(-4.2, 4.5);
-    mapCtx.closePath();
-    mapCtx.fill();
-    mapCtx.restore();
+    ctx.save();
+    ctx.translate(mx, my);
+    ctx.rotate(-heading + Math.PI);
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.moveTo(0, -6);
+    ctx.lineTo(4.2, 4.5);
+    ctx.lineTo(0, 2.0);
+    ctx.lineTo(-4.2, 4.5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
 
-    mapCoordsEl.textContent = `${Math.round(px)}, ${Math.round(pz)}`;
+  function drawMinimap() {
+    const px = activePlane ? activePlane.x : (activeShip ? activeShip.x : (activeCar ? activeCar.x : player.x));
+    const pz = activePlane ? activePlane.z : (activeShip ? activeShip.z : (activeCar ? activeCar.z : player.z));
+    const h = activePlane ? activePlane.heading : (activeShip ? activeShip.heading : (activeCar ? activeCar.heading : player.heading));
+    drawGpsCanvas(mapCanvas, mapCtx, px, pz, h, mapZoomMode === 'country', state.routeHome);
+    mapCoordsEl.textContent = activeInterior ? 'Indoors' : `${Math.round(px)}, ${Math.round(pz)}`;
+  }
+
+  function drawLiveMap() {
+    if ($('live-map-panel').classList.contains('hidden')) return;
+    const px = activePlane ? activePlane.x : (activeShip ? activeShip.x : (activeCar ? activeCar.x : player.x));
+    const pz = activePlane ? activePlane.z : (activeShip ? activeShip.z : (activeCar ? activeCar.z : player.z));
+    const h = activePlane ? activePlane.heading : (activeShip ? activeShip.heading : (activeCar ? activeCar.heading : player.heading));
+    drawGpsCanvas(liveMapCanvas, liveMapCtx, px, pz, h, state.liveMapCountry, state.routeHome);
+    const dxH = -18 - px;
+    const dzH = -19 - pz;
+    const dHome = Math.round(Math.hypot(dxH, dzH));
+    const ns = dzH < -8 ? 'N' : dzH > 8 ? 'S' : '';
+    const ew = dxH < -8 ? 'W' : dxH > 8 ? 'E' : '';
+    const dir = (ns + ew) || 'Here';
+    $('live-map-info').textContent = `Home Villa: ${dHome}m ${dir} · ${world.getDistrictName(px, pz)}`;
+  }
+
+  // === BULLET TRACERS, WEAPONS, 5-STAR POLICE, NOLT CHAUFFEUR & COMPANION ===
+  const bullets = [];
+  const bulletGeo = new T.SphereGeometry(0.08, 6, 5);
+  const bulletMat = new T.MeshBasicMaterial({ color: 0xfef08a });
+  for (let i = 0; i < 24; i++) {
+    const bm = new T.Mesh(bulletGeo, bulletMat);
+    bm.visible = false;
+    scene.add(bm);
+    bullets.push({ mesh: bm, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, life: 0, fromPolice: false, dmg: 35 });
+  }
+  let bulletCursor = 0;
+  let fireCooldown = 0;
+
+  function spawnBullet(x, y, z, dx, dy, dz, fromPolice = false, dmg = 35) {
+    const b = bullets[bulletCursor];
+    bulletCursor = (bulletCursor + 1) % bullets.length;
+    b.x = x; b.y = y; b.z = z;
+    b.vx = dx * 68; b.vy = dy * 68; b.vz = dz * 68;
+    b.life = 0.75;
+    b.fromPolice = fromPolice;
+    b.dmg = dmg;
+    b.mesh.position.set(x, y, z);
+    b.mesh.visible = true;
+  }
+
+  function addCrime(pts, charge, forcedCityId = null) {
+    if (state.inPrison) return;
+    const cityObj = forcedCityId
+      ? world.cities.find((c) => c.id === forcedCityId)
+      : world.getCityAt(player.x, player.z);
+    const cid = cityObj ? cityObj.id : 'capital';
+    lastCrimeCityId = cid;
+    if (charge && !state.charges.includes(charge)) state.charges.push(charge);
+    state.wantedScore = Math.min(300, (state.wantedScore || 0) + pts);
+    state.evadeProgress = 0;
+    const prev = state.wanted;
+    let next = 0;
+    if (state.wantedScore >= 210) next = 5;
+    else if (state.wantedScore >= 140) next = 4;
+    else if (state.wantedScore >= 85) next = 3;
+    else if (state.wantedScore >= 40) next = 2;
+    else if (state.wantedScore >= 12) next = 1;
+    state.wanted = next;
+
+    // Save 12-hour (half game day) memory record for THIS city!
+    state.cityCrimes[cid] = {
+      wanted: next,
+      wantedScore: state.wantedScore,
+      charges: [...state.charges],
+      expireAtHours: (state.totalHours || 0) + 12,
+    };
+
+    // Delayed Dispatch if NO police unit is close (<38m); Immediate chase if cop nearby!
+    let nearCop = Infinity;
+    for (const pc of world.policePatrols) {
+      if (pc.cityId === cid) nearCop = Math.min(nearCop, Math.hypot(pc.x - player.x, pc.z - player.z));
+    }
+    for (const cop of world.policeOfficers) {
+      if (!cop.dead && cop.cityId === cid) nearCop = Math.min(nearCop, Math.hypot(cop.x - player.x, cop.z - player.z));
+    }
+    if (nearCop > 38 && prev === 0) {
+      dispatchTimer = 4.5 + Math.random() * 2.5;
+      say(`Crime reported in ${cityObj ? cityObj.name : cid} — Police dispatched soon!`);
+    } else if (next > prev) {
+      dispatchTimer = 0;
+      say(next >= 5 ? 'WANTED ★★★★★ — Police Tank & Helicopter Deployed!' : `WANTED ${'★'.repeat(next)} in ${cityObj ? cityObj.name : cid} — Leave city to escape!`);
+    }
+    updateHud();
+  }
+
+  function triggerWasted(cause = 'Critical Injury') {
+    if (state.inPrison) return;
+    closeAllModals();
+    if (activeCar) { activeCar.occupied = false; activeCar = null; $('drive-hud').classList.add('hidden'); $('car-btns').classList.add('hidden'); }
+    if (activeBike) { activeBike.occupied = false; activeBike = null; $('bike-btns').classList.add('hidden'); }
+    if (activeShip) { activeShip.occupied = false; activeShip = null; $('ship-btns').classList.add('hidden'); }
+    if (activePlane) { activePlane.occupied = false; activePlane = null; $('plane-btns').classList.add('hidden'); $('drive-hud').classList.add('hidden'); $('alt-row').classList.add('hidden'); }
+    if (activeHeli) { activeHeli.occupied = false; activeHeli = null; $('plane-btns').classList.add('hidden'); $('drive-hud').classList.add('hidden'); $('alt-row').classList.add('hidden'); }
+    state.hp = 100;
+    state.wanted = 0;
+    state.wantedScore = 0;
+    state.evadeProgress = 0;
+    dispatchTimer = 0;
+    // Revive safely outside Novaterra Hospital / Central Plaza with cash intact
+    warpTo(-18, -14, `WASTED (${cause}) — Revived at Novaterra Medical Center!`);
+    player.group.visible = true;
+    player.group.scale.set(1, 1, 1);
+    player.group.rotation.set(0, 0, 0);
+    updateHud();
+    save();
+  }
+
+  function applyPlayerDamage(amt, cause = 'Police Engagement') {
+    if (state.inPrison || !$('court-modal').classList.contains('hidden')) return;
+    // Tougher damage scaling so avatar can die, but not too quickly!
+    state.hp = Math.max(0, state.hp - amt);
+    crashFlash = Math.min(1, crashFlash + 0.38);
+    updateHud();
+    if (state.hp <= 0) {
+      triggerWasted(cause);
+    }
+  }
+
+  function hitActor(actor, dmg, chargeLabel) {
+    if (!actor || actor.dead) return;
+    actor.hp -= dmg;
+    actor.hitCd = 0.3;
+    world.spawnParticle(actor.x, 1.1, actor.z, (Math.random() - 0.5) * 2, 1.5, (Math.random() - 0.5) * 2, 0xef4444, 0.35, 0.45);
+    if (actor.hp <= 0) {
+      actor.dead = true;
+      actor.respawnTimer = 26;
+      addCrime(actor.isCop ? 60 : 42, chargeLabel);
+    } else {
+      actor.knockTimer = 1.6;
+      addCrime(24, chargeLabel);
+    }
+  }
+
+  function fireWeapon() {
+    if (activeCar || activePlane || activeBike || activeShip || skydiving || elevatorRide) return;
+    if (!isWeaponEquipped() || fireCooldown > 0) return;
+    const eq = state.equippedItem;
+    if (eq === 'baton') {
+      fireCooldown = 0.38;
+      sound.playShot('baton');
+      player.ar.rotation.x = -1.65;
+      for (const arr of [world.npcs, world.policeOfficers]) {
+        for (const a of arr) {
+          if (a.dead || a.companionActive) continue;
+          if (Math.hypot(a.x - player.x, a.z - player.z) < 2.9) {
+            hitActor(a, 45, a.isCop ? 'Assaulting a Police Officer' : 'Street Assault');
+          }
+        }
+      }
+      return;
+    }
+
+    if ((state.inv.ammo || 0) <= 0) {
+      say('Out of Ammo! Buy Ammo Boxes at Novaterra Armory or Police HQ.');
+      return;
+    }
+    state.inv.ammo -= 1;
+    fireCooldown = eq === 'smg' ? 0.12 : 0.28;
+    sound.playShot(eq);
+    updateHud();
+
+    let fx, fz;
+    if (activeInterior) {
+      fx = -Math.sin(camYaw);
+      fz = -Math.cos(camYaw);
+    } else {
+      fx = Math.sin(player.heading);
+      fz = Math.cos(player.heading);
+    }
+    spawnBullet(player.x + fx * 0.7, player.y + 1.38, player.z + fz * 0.7, fx, 0, fz, false, eq === 'smg' ? 36 : 54);
+    addCrime(14, 'Unlawful Weapon Discharge');
+  }
+
+  function updateBullets(dt) {
+    for (const b of bullets) {
+      if (!b.mesh.visible) continue;
+      b.life -= dt;
+      if (b.life <= 0) { b.mesh.visible = false; continue; }
+      b.x += b.vx * dt;
+      b.y += b.vy * dt;
+      b.z += b.vz * dt;
+      b.mesh.position.set(b.x, b.y, b.z);
+
+      if (b.fromPolice) {
+        if (!activeInterior && Math.hypot(b.x - player.x, b.z - player.z) < (activeCar ? 1.85 : 0.9)) {
+          b.mesh.visible = false;
+          if (activeCar) {
+            // Very low bullet damage to car body per request!
+            activeCar.health = Math.max(0, activeCar.health - 1.5);
+            if (activeCar.health <= 0 && !activeCar.wrecked) {
+              activeCar.wrecked = true;
+              sound.playEngineStall();
+              say('Car disabled by gunfire!');
+            }
+          } else {
+            applyPlayerDamage(b.dmg > 12 ? 12 : 4.5, 'Police Gunfire');
+          }
+        }
+      } else {
+        let hit = false;
+        for (const arr of [world.npcs, world.policeOfficers]) {
+          for (const a of arr) {
+            if (a.dead || a.companionActive) continue;
+            if (Math.hypot(b.x - a.x, b.z - a.z) < 0.95) {
+              hitActor(a, b.dmg, a.isCop ? 'Attacking Police Officer' : 'Aggravated Assault');
+              hit = true;
+              break;
+            }
+          }
+          if (hit) break;
+        }
+        if (hit) b.mesh.visible = false;
+      }
+    }
+  }
+
+  function updatePoliceAndHeli(dt) {
+    const tx = activeHeli ? activeHeli.x : (activePlane ? activePlane.x : (activeCar ? activeCar.x : player.x));
+    const tz = activeHeli ? activeHeli.z : (activePlane ? activePlane.z : (activeCar ? activeCar.z : player.z));
+    const pxSpeed = activeCar ? Math.abs(activeCar.speed) : (activeHeli ? Math.abs(activeHeli.speed) : 0);
+    const blinkA = Math.sin(elapsed * 16) > 0;
+
+    // 1. Check Per-City Territory & 12-Game-Hour Memory!
+    const curCity = world.getCityAt(tx, tz);
+    const newCityId = curCity ? curCity.id : null;
+    if (newCityId !== activeCityId) {
+      // Save old city's wanted status if active
+      if (activeCityId && state.wanted > 0) {
+        state.cityCrimes[activeCityId] = {
+          wanted: state.wanted,
+          wantedScore: state.wantedScore,
+          charges: [...state.charges],
+          expireAtHours: (state.totalHours || 0) + 12,
+        };
+        say(`Left ${activeCityId.toUpperCase()} border — local police halted chase!`);
+      }
+      activeCityId = newCityId;
+      // Restore wanted status if entering a city that remembers us within 12h!
+      const rec = newCityId ? state.cityCrimes[newCityId] : null;
+      if (rec && (state.totalHours || 0) < rec.expireAtHours && rec.wanted > 0) {
+        state.wanted = rec.wanted;
+        state.wantedScore = rec.wantedScore;
+        state.charges = [...(rec.charges || [])];
+        state.evadeProgress = 0;
+        dispatchTimer = 0;
+        say(`Recognized in ${curCity.name}! Police resumed pursuit!`);
+      } else {
+        if (rec) delete state.cityCrimes[newCityId];
+        state.wanted = 0;
+        state.wantedScore = 0;
+        state.evadeProgress = 0;
+        dispatchTimer = 0;
+      }
+      updateHud();
+    }
+    // Clean expired 12-hour city memory entries
+    for (const cid of Object.keys(state.cityCrimes)) {
+      if ((state.totalHours || 0) >= state.cityCrimes[cid].expireAtHours) {
+        delete state.cityCrimes[cid];
+      }
+    }
+
+    if (dispatchTimer > 0) {
+      dispatchTimer = Math.max(0, dispatchTimer - dt);
+      if (dispatchTimer === 0 && state.wanted > 0) {
+        say('Police dispatch arrived — Pursuit active!');
+      }
+    }
+
+    const wanted = (dispatchTimer > 0) ? 0 : state.wanted;
+    let nearestDist = 999;
+
+    // 2. City-Scoped Police Patrol Cruisers (RAMMING + Stay Inside Own City Territory!)
+    for (const pc of world.policePatrols) {
+      if (pc.shootCd > 0) pc.shootCd -= dt;
+      if (pc.hitCd > 0) pc.hitCd = Math.max(0, pc.hitCd - dt);
+      const isThisCity = activeCityId === pc.cityId;
+      const chasing = wanted > 0 && isThisCity && !activeInterior && !state.inPrison && !activePlane && !activeHeli;
+      if (pc.policeBarL) pc.policeBarL.emissiveIntensity = (chasing && blinkA) ? 2.4 : 0.15;
+      if (pc.policeBarR) pc.policeBarR.emissiveIntensity = (chasing && !blinkA) ? 2.4 : 0.15;
+
+      let goalX, goalZ, targetSpd;
+      if (chasing) {
+        goalX = tx;
+        goalZ = tz;
+        const d = Math.hypot(goalX - pc.x, goalZ - pc.z);
+        nearestDist = Math.min(nearestDist, d);
+        // Slightly slower than average player cars (maxSpeed 44-48 vs 60-71!)
+        targetSpd = d > 10 ? Math.min(pc.maxSpeed * 0.72, 20 + wanted * 2.5) : (d > 4.2 ? 12 : 0);
+        // Police ramming bump when close to player's car!
+        if (activeCar && d < 3.9 && pc.hitCd <= 0 && Math.abs(pc.speed) > 6) {
+          pc.hitCd = 1.4;
+          activeCar.health = Math.max(0, activeCar.health - 3);
+          crashShake = Math.min(0.6, crashShake + 0.35);
+          sound.playCrash(0.45);
+          activeCar.x += Math.sin(pc.heading) * 1.1;
+          activeCar.z += Math.cos(pc.heading) * 1.1;
+        }
+        if (d < 4.8 && pxSpeed < 4.5 && $('court-modal').classList.contains('hidden') && !activePlane && !activeShip && !activeHeli) {
+          openCourtVerdict();
+          return;
+        }
+      } else {
+        const ang = elapsed * 0.18 + pc.patrolIdx * 2.1;
+        goalX = pc.cityCx + Math.cos(ang) * Math.min(42, pc.cityRadius * 0.45);
+        goalZ = pc.cityCz + Math.sin(ang) * Math.min(42, pc.cityRadius * 0.45);
+        targetSpd = 6.5;
+      }
+
+      const dx = goalX - pc.x;
+      const dz = goalZ - pc.z;
+      const dist = Math.hypot(dx, dz);
+      if (dist > 1.5) {
+        const desH = Math.atan2(dx, dz);
+        let diff = desH - pc.heading;
+        while (diff > Math.PI) diff -= Math.PI * 2;
+        while (diff < -Math.PI) diff += Math.PI * 2;
+        pc.heading += diff * Math.min(1, dt * 4.2);
+      }
+      pc.speed = T.MathUtils.damp(pc.speed, targetSpd, 4.5, dt);
+      let nx = pc.x + Math.sin(pc.heading) * pc.speed * dt;
+      let nz = pc.z + Math.cos(pc.heading) * pc.speed * dt;
+      // Keep every police car strictly inside its OWN city boundary!
+      const dcX = nx - pc.cityCx;
+      const dcZ = nz - pc.cityCz;
+      const dcDist = Math.hypot(dcX, dcZ);
+      if (dcDist > pc.cityRadius + 8) {
+        nx = pc.cityCx + (dcX / dcDist) * (pc.cityRadius + 8);
+        nz = pc.cityCz + (dcZ / dcDist) * (pc.cityRadius + 8);
+        pc.heading += 1.4;
+      }
+      const colP = resolveRectColliders(nx, nz, 1.3, world.getCollidersNear(nx, nz));
+      if (isWalkableLand(colP.x, colP.z)) {
+        pc.x = colP.x;
+        pc.z = colP.z;
+      } else {
+        pc.heading += 1.2;
+      }
+      pc.y = surfaceHeightAt(pc.x, pc.z);
+      pc.group.position.set(pc.x, pc.y, pc.z);
+      pc.group.rotation.y = pc.heading;
+      for (const w of pc.wheels) w.rotation.x += pc.speed * dt * 2.2;
+    }
+
+    // 3. City-Scoped Police Officers (Armed — low damage to cars!)
+    for (const cop of world.policeOfficers) {
+      if (cop.hitCd > 0) cop.hitCd -= dt;
+      if (cop.shootCd > 0) cop.shootCd -= dt;
+      if (cop.dead) {
+        cop.group.rotation.x = -Math.PI / 2;
+        cop.group.position.y = 0.24;
+        cop.respawnTimer -= dt;
+        if (cop.respawnTimer <= 0) {
+          cop.dead = false;
+          cop.hp = 120;
+          cop.x = cop.homeX;
+          cop.z = cop.homeZ;
+          cop.group.rotation.set(0, 0, 0);
+        }
+        continue;
+      }
+      if (cop.knockTimer > 0) {
+        cop.knockTimer -= dt;
+        cop.group.rotation.x = -Math.PI / 2;
+        cop.group.position.y = 0.24;
+        if (cop.knockTimer <= 0) cop.group.rotation.x = 0;
+        continue;
+      }
+
+      if (wanted > 0 && activeCityId === cop.cityId && !activeInterior && !state.inPrison) {
+        const dx = tx - cop.x;
+        const dz = tz - cop.z;
+        const d = Math.hypot(dx, dz);
+        nearestDist = Math.min(nearestDist, d);
+        if (d < 48 && d > 2.2) {
+          cop.heading = Math.atan2(dx, dz);
+          const spd = wanted >= 3 ? 5.6 : 4.2;
+          const nx = cop.x + (dx / d) * spd * dt;
+          const nz = cop.z + (dz / d) * spd * dt;
+          const cCol = resolveRectColliders(nx, nz, 0.45, world.getCollidersNear(nx, nz));
+          cop.x = cCol.x;
+          cop.z = cCol.z;
+          const sw = Math.sin(elapsed * 12) * 0.5;
+          cop.ll.rotation.x = sw;
+          cop.lr.rotation.x = -sw;
+        }
+        if (d < 2.2 && !activeCar && !activePlane && !activeHeli && !activeShip) {
+          openCourtVerdict();
+          return;
+        }
+        if (d < 32 && cop.shootCd <= 0 && wanted >= 1) {
+          cop.shootCd = 1.6;
+          spawnBullet(cop.x, cop.y + 1.35, cop.z, dx / (d || 1), 0, dz / (d || 1), true, 6);
+        }
+      } else {
+        cop.ll.rotation.x = 0;
+        cop.lr.rotation.x = 0;
+      }
+      cop.y = surfaceHeightAt(cop.x, cop.z);
+      cop.group.position.set(cop.x, cop.y, cop.z);
+      cop.group.rotation.set(0, cop.heading, 0);
+    }
+
+    // 4. 5-Star Police Armored Tank + Pursuit Helicopter!
+    const tank = world.policeTank;
+    if (tank) {
+      if (wanted >= 5 && !state.inPrison && !activeInterior) {
+        if (!tank.active) {
+          tank.active = true;
+          tank.x = tx + 42;
+          tank.z = tz + 42;
+          tank.group.visible = true;
+        }
+        const dx = tx - tank.x;
+        const dz = tz - tank.z;
+        const d = Math.hypot(dx, dz);
+        tank.turretYaw = Math.atan2(dx, dz);
+        tank.turret.rotation.y = tank.turretYaw - tank.heading;
+        const desH = Math.atan2(dx, dz);
+        let diff = desH - tank.heading;
+        while (diff > Math.PI) diff -= Math.PI * 2;
+        while (diff < -Math.PI) diff += Math.PI * 2;
+        tank.heading += diff * Math.min(1, dt * 1.4);
+        if (d > 14) {
+          tank.speed = T.MathUtils.damp(tank.speed, 11.5, 2.5, dt);
+          tank.x += Math.sin(tank.heading) * tank.speed * dt;
+          tank.z += Math.cos(tank.heading) * tank.speed * dt;
+        } else tank.speed = 0;
+        tank.y = surfaceHeightAt(tank.x, tank.z);
+        tank.group.position.set(tank.x, tank.y, tank.z);
+        tank.group.rotation.y = tank.heading;
+        tank.strobeL.emissiveIntensity = blinkA ? 2.6 : 0.1;
+        tank.strobeR.emissiveIntensity = !blinkA ? 2.6 : 0.1;
+        tank.shootCd -= dt;
+        if (d < 52 && tank.shootCd <= 0) {
+          tank.shootCd = 3.2;
+          spawnBullet(tank.x + Math.sin(tank.turretYaw) * 4.5, tank.y + 2.2, tank.z + Math.cos(tank.turretYaw) * 4.5, dx / (d || 1), 0, dz / (d || 1), true, 16);
+          sound.playCrash(0.65);
+          world.spawnParticle(tank.x + Math.sin(tank.turretYaw) * 4.8, tank.y + 2.2, tank.z + Math.cos(tank.turretYaw) * 4.8, 0, 1.2, 0, 0xf97316, 0.45, 1.1);
+        }
+        nearestDist = Math.min(nearestDist, d);
+      } else {
+        tank.active = false;
+        tank.group.visible = false;
+      }
+    }
+
+    const heli = world.policeHeli;
+    if (wanted >= 5 && !state.inPrison) {
+      heli.active = true;
+      heli.group.visible = true;
+      heli.orbitAng += dt * 0.52;
+      const hx = tx + Math.cos(heli.orbitAng) * 18;
+      const hz = tz + Math.sin(heli.orbitAng) * 18;
+      heli.x = T.MathUtils.damp(heli.x, hx, 2.2, dt);
+      heli.z = T.MathUtils.damp(heli.z, hz, 2.2, dt);
+      heli.y = surfaceHeightAt(tx, tz) + 25;
+      heli.heading = Math.atan2(tx - heli.x, tz - heli.z);
+      heli.group.position.set(heli.x, heli.y, heli.z);
+      heli.group.rotation.y = heli.heading;
+      heli.group.rotation.x = 0.14;
+      heli.mainRotor.rotation.y += dt * 26;
+      heli.tailRotor.rotation.x += dt * 32;
+      heli.strobeL.emissiveIntensity = blinkA ? 2.6 : 0.1;
+      heli.strobeR.emissiveIntensity = !blinkA ? 2.6 : 0.1;
+      nearestDist = Math.min(nearestDist, Math.hypot(heli.x - tx, heli.z - tz) * 0.8);
+    } else {
+      heli.active = false;
+      heli.group.visible = false;
+    }
+
+    if (wanted > 0) {
+      const evadeRange = wanted >= 5 ? 56 : 36;
+      if (activeInterior || activePlane || activeHeli || nearestDist > evadeRange) {
+        state.evadeProgress = Math.min(100, state.evadeProgress + (activeInterior ? 26 : 16) * dt);
+        if (state.evadeProgress >= 100) {
+          state.wanted = 0;
+          state.wantedScore = 0;
+          state.evadeProgress = 0;
+          state.charges = [];
+          say('Active chase lost! Stay low or leave this city.');
+        }
+      } else {
+        state.evadeProgress = Math.max(0, state.evadeProgress - 8 * dt);
+      }
+      updateHud();
+    }
+
+    const prox = T.MathUtils.clamp(1 - nearestDist / 60, 0, 1);
+    sound.updatePoliceAudio(wanted > 0 && !activeInterior, prox, heli.active && !activeInterior, elapsed);
+  }
+
+  function updateNoltTaxi(dt) {
+    const nt = world.noltTaxi;
+    if (!nt.active) return;
+    if (nt.phase === 'coming') {
+      const dx = player.x - nt.x;
+      const dz = player.z - nt.z;
+      const d = Math.hypot(dx, dz);
+      if (d < 4.8 && !activeInterior && !activeCar && !activeBike && !activeShip && !activePlane) {
+        nt.phase = 'driving';
+        player.group.visible = false;
+        say(`Boarded Nolt Ride! Driving smoothly to ${nt.destName}…`);
+        updateHud();
+        return;
+      }
+      nt.heading = Math.atan2(dx, dz);
+      const spd = d > 18 ? 22 : 12;
+      nt.x += Math.sin(nt.heading) * spd * dt;
+      nt.z += Math.cos(nt.heading) * spd * dt;
+      nt.y = surfaceHeightAt(nt.x, nt.z);
+      nt.group.position.set(nt.x, nt.y, nt.z);
+      nt.group.rotation.y = nt.heading;
+      for (const w of nt.wheels) w.rotation.x += spd * dt * 2.2;
+    } else if (nt.phase === 'driving') {
+      const dx = nt.targetX - nt.x;
+      const dz = nt.targetZ - nt.z;
+      const d = Math.hypot(dx, dz);
+      if (d < 5.5) {
+        nt.active = false;
+        nt.phase = 'idle';
+        nt.speed = 0;
+        player.group.visible = true;
+        player.x = nt.x + 2.3;
+        player.z = nt.z;
+        player.y = surfaceHeightAt(player.x, player.z);
+        player.group.position.set(player.x, player.y, player.z);
+        sound.playDoor();
+        say(`Arrived at ${nt.destName} via Nolt Ride! Thank you for riding.`);
+        updateHud();
+        return;
+      }
+      nt.heading = Math.atan2(dx, dz);
+      const spd = d > 25 ? 24 : 11;
+      nt.x += Math.sin(nt.heading) * spd * dt;
+      nt.z += Math.cos(nt.heading) * spd * dt;
+      nt.y = surfaceHeightAt(nt.x, nt.z);
+      nt.group.position.set(nt.x, nt.y, nt.z);
+      nt.group.rotation.y = nt.heading;
+      for (const w of nt.wheels) w.rotation.x += spd * dt * 2.2;
+      player.x = nt.x;
+      player.z = nt.z;
+      player.y = nt.y;
+    }
+  }
+
+  function updateCompanion(dt) {
+    if (!state.companionId) return;
+    const comp = world.npcs.find((n) => n.id === state.companionId);
+    if (!comp || !comp.companionActive || comp.dead) return;
+    if (activeInterior || activeCar || activePlane || activeShip || activeBike || world.noltTaxi.phase === 'driving') {
+      comp.group.visible = false;
+      comp.x = player.x;
+      comp.z = player.z;
+      return;
+    }
+    comp.group.visible = true;
+    const tx = player.x - Math.cos(player.heading) * 1.45 - Math.sin(player.heading) * 1.1;
+    const tz = player.z + Math.sin(player.heading) * 1.45 - Math.cos(player.heading) * 1.1;
+    const dx = tx - comp.x;
+    const dz = tz - comp.z;
+    const d = Math.hypot(dx, dz);
+    if (d > 24) {
+      comp.x = tx;
+      comp.z = tz;
+    } else if (d > 0.45) {
+      const spd = d > 5 ? 9.5 : 5.4;
+      comp.x += (dx / d) * spd * dt;
+      comp.z += (dz / d) * spd * dt;
+      comp.heading = Math.atan2(dx, dz);
+      const sw = Math.sin(elapsed * 10) * 0.45;
+      comp.ll.rotation.x = sw;
+      comp.lr.rotation.x = -sw;
+      comp.al.rotation.x = -sw * 0.6;
+      comp.ar.rotation.x = sw * 0.6;
+    } else {
+      comp.heading = player.heading;
+      comp.ll.rotation.x = 0;
+      comp.lr.rotation.x = 0;
+      comp.al.rotation.x = 0;
+      comp.ar.rotation.x = 0;
+    }
+    comp.group.position.set(comp.x, surfaceHeightAt(comp.x, comp.z, player.y > 20), comp.z);
+    comp.group.rotation.set(0, comp.heading, 0);
   }
 
   // === MAIN GAME LOOP ===
@@ -2286,9 +3755,25 @@ import { createWorld } from './src/world.js';
     needsTimer += dt;
     mapTimer += dt;
     cullTimer += dt;
+    if (fireCooldown > 0) fireCooldown = Math.max(0, fireCooldown - dt);
     if (sitRewardCd > 0) sitRewardCd -= dt;
     if (crashShake > 0) crashShake = Math.max(0, crashShake - dt * 2.8);
     if (crashFlash > 0) crashFlash = Math.max(0, crashFlash - dt * 2.5);
+
+    sound.updateRadio(dt, state.radioStation > 0 && !sound.muted);
+    updateBullets(dt);
+
+    if (state.inPrison && state.prisonLeft > 0) {
+      const prevSec = Math.ceil(state.prisonLeft);
+      state.prisonLeft = Math.max(0, state.prisonLeft - dt);
+      if (Math.ceil(state.prisonLeft) !== prevSec) {
+        $('prison-timer').textContent = `Prison Sentence: ${Math.ceil(state.prisonLeft)}s`;
+      }
+      if (state.prisonLeft <= 0) {
+        $('prison-hud').classList.add('hidden');
+        say('Sentence complete! Cellblock exit is now unlocked — step to the green exit door.');
+      }
+    }
 
     if (!isSoftwareGl && state.quality !== 'smooth') {
       fpsTime += dt;
@@ -2339,26 +3824,31 @@ import { createWorld } from './src/world.js';
       }
     }
 
-    // Inter-City Border Checkpoints (Passport Control)
+    // Inter-City Border Checkpoints (Manual ONE-BUTTON Passport Inspection!)
+    let nearAnyBorder = false;
     for (const bg of world.borderGates) {
       const dist = Math.hypot(focusX - bg.x, focusZ - bg.z);
-      if (dist < 15 && !activePlane && !activeInterior) {
-        const hasPass = state.inv.passport > 0;
-        bg.armPivot.rotation.z = T.MathUtils.damp(bg.armPivot.rotation.z, hasPass ? -1.35 : 0, 8, dt);
-        bg.lightMat.color.setHex(hasPass ? 0x22c55e : 0xef4444);
-        bg.lightMat.emissive.setHex(hasPass ? 0x22c55e : 0xef4444);
-        if (!bg.verified) {
-          bg.verified = true;
-          sound.playBeep(hasPass);
-          say(hasPass ? `Border Control (${bg.label}): Republic Passport Verified!` : 'Border Control: Passport Missing!');
+      if (dist < 18 && !activePlane && !activeHeli && !activeInterior) {
+        nearAnyBorder = true;
+        bg.armPivot.rotation.z = T.MathUtils.damp(bg.armPivot.rotation.z, bg.verified ? -1.35 : 0, 8, dt);
+        const colHex = bg.verified ? 0x22c55e : (bg.passedIllegal ? 0xef4444 : 0xfacc15);
+        bg.lightMat.color.setHex(colHex);
+        bg.lightMat.emissive.setHex(colHex);
+        // Trigger wanted if player drives/walks PAST the gate into the target city WITHOUT showing Passport!
+        const crossDelta = bg.axis === 'x' ? (focusX - bg.x) * bg.crossSign : (focusZ - bg.z) * bg.crossSign;
+        if (!bg.verified && !bg.passedIllegal && crossDelta > 3.2 && dist < 14) {
+          bg.passedIllegal = true;
+          sound.playBeep(false);
+          addCrime(35, 'Illegal Border Crossing', bg.targetCityId);
         }
       } else {
         bg.armPivot.rotation.z = T.MathUtils.damp(bg.armPivot.rotation.z, 0, 6, dt);
         bg.lightMat.color.setHex(0xfacc15);
         bg.lightMat.emissive.setHex(0xfacc15);
-        if (dist > 20) bg.verified = false;
+        if (dist > 26) { bg.verified = false; bg.passedIllegal = false; }
       }
     }
+    if ($('btn-present-id')) $('btn-present-id').classList.toggle('hidden', !nearAnyBorder);
 
     // Interior Animated Lights & Hinged Doors
     if (activeInterior?.zone.fireLight) {
@@ -2438,11 +3928,73 @@ import { createWorld } from './src/world.js';
       }
     }
 
-    // === NURBURG APEX RING RACE + 60-SECOND LEAVE AUTO-END ===
+    // === SPECIAL PLAYABLE MISSIONS (COURIER / MOUNTAIN CLIMB / SEA RESCUE) ===
+    if (activeSideMission) {
+      qbOrb.rotation.y += dt * 3.2;
+      qbOrb.position.y = 3.6 + Math.sin(elapsed * 4.2) * 0.4;
+      activeSideMission.timeLeft -= dt;
+      const tgt = activeSideMission.stage === 'pickup' ? activeSideMission.pickup : activeSideMission.dropoff;
+      const d = Math.hypot(focusX - tgt.x, focusZ - tgt.z);
+      const secLeft = Math.max(0, Math.ceil(activeSideMission.timeLeft));
+
+      if (activeSideMission.timeLeft <= 0) {
+        hideSideBeacon();
+        say('Mission timer expired! Try again from Missions (M).');
+      } else if (activeSideMission.type === 'courier') {
+        if (activeSideMission.stage === 'pickup') {
+          missionHudEl.textContent = `Courier: Collect at ${tgt.name} (${Math.round(d)}m · ${secLeft}s)`;
+          if (d < 6.0) {
+            activeSideMission.stage = 'dropoff';
+            showSideBeacon(activeSideMission.dropoff.x, activeSideMission.dropoff.z, 0xfacc15);
+            activeWaypoint = { label: `Deliver: ${activeSideMission.dropoff.name}`, x: activeSideMission.dropoff.x, z: activeSideMission.dropoff.z, color: '#facc15' };
+            sound.playDoor();
+            say(`Parcel picked up! Deliver to ${activeSideMission.dropoff.name}!`);
+          }
+        } else {
+          missionHudEl.textContent = `Courier: Deliver to ${tgt.name} (${Math.round(d)}m · ${secLeft}s)`;
+          if (d < 6.5) {
+            const reward = activeSideMission.reward;
+            state.money += reward;
+            state.mood = clamp100(state.mood + 18);
+            sound.playStunt();
+            hideSideBeacon();
+            say(`Courier Delivery Complete! Earned +$${reward}!`);
+            updateHud();
+            save();
+          }
+        }
+      } else if (activeSideMission.type === 'mountain') {
+        missionHudEl.textContent = `Alpine Climb: Timberpeak Summit (${Math.round(d)}m · ${secLeft}s)`;
+        if (d < 9.5) {
+          const reward = activeSideMission.reward;
+          state.money += reward;
+          state.mood = clamp100(state.mood + 22);
+          sound.playStunt();
+          hideSideBeacon();
+          say(`Timberpeak Summit Reached! Earned +$${reward}!`);
+          updateHud();
+          save();
+        }
+      } else if (activeSideMission.type === 'rescue') {
+        missionHudEl.textContent = `Sea Rescue: Sail to Bay Flare (${Math.round(d)}m · ${secLeft}s)`;
+        if (d < 10.5 && activeShip) {
+          const reward = activeSideMission.reward;
+          state.money += reward;
+          state.mood = clamp100(state.mood + 25);
+          sound.playStunt();
+          hideSideBeacon();
+          say(`Stranded Boater Rescued Safely! Earned +$${reward}!`);
+          updateHud();
+          save();
+        }
+      }
+    }
+
+    // === NURBURG APEX RING RACE + ACCURATE LAP & POSITION CALCULATION ===
     if (raceState.active) {
       raceState.timer += dt;
       const trackInfo = activeCar ? getCurveInfo(activeCar.x, activeCar.z) : { t: raceState.lastProgress, dist: 999 };
-      const offTrack = !activeCar || trackInfo.dist > 28;
+      const offTrack = !activeCar || trackInfo.dist > 34;
 
       if (offTrack) {
         raceLeaveTimer += dt;
@@ -2457,17 +4009,17 @@ import { createWorld } from './src/world.js';
       } else {
         raceLeaveTimer = 0;
         const tNow = trackInfo.t;
-        if (tNow > 0.25 && tNow < 0.45 && raceState.sector === 0) raceState.sector = 1;
-        else if (tNow > 0.5 && tNow < 0.7 && raceState.sector === 1) raceState.sector = 2;
-        else if (tNow > 0.75 && tNow < 0.92 && raceState.sector === 2) raceState.sector = 3;
-        else if (raceState.sector === 3 && tNow >= 0.04 && tNow < 0.2 && raceState.lastProgress > 0.8) {
+        if (tNow >= 0.18 && tNow <= 0.42 && raceState.sector === 0) raceState.sector = 1;
+        else if (tNow >= 0.45 && tNow <= 0.68 && raceState.sector === 1) raceState.sector = 2;
+        else if (tNow >= 0.72 && tNow <= 0.94 && raceState.sector === 2) raceState.sector = 3;
+        else if (raceState.sector === 3 && tNow < 0.22 && raceState.lastProgress > 0.76) {
           raceState.sector = 0;
           if (raceState.lap < raceState.totalLaps) {
             raceState.lap += 1;
             sound.playRaceBeep(false);
             say(`Lap ${raceState.lap}/${raceState.totalLaps}!`);
           } else {
-            const playerScore = raceState.totalLaps + tNow;
+            const playerScore = raceState.totalLaps + 1 + tNow;
             let pos = 1;
             for (const rv of world.raceRivals) {
               if (rv.lap + rv.t > playerScore) pos += 1;
@@ -2486,7 +4038,7 @@ import { createWorld } from './src/world.js';
         }
         raceState.lastProgress = tNow;
         if (raceState.active) {
-          const playerScore = raceState.lap + tNow;
+          const playerScore = getUnwrappedRaceScore(raceState.lap, raceState.sector, tNow);
           let pos = 1;
           for (const rv of world.raceRivals) {
             if (rv.lap + rv.t > playerScore) pos += 1;
@@ -2514,17 +4066,17 @@ import { createWorld } from './src/world.js';
       } else {
         kartLeaveTimer = 0;
         const tNow = kInfo.t;
-        if (tNow > 0.25 && tNow < 0.45 && kartState.sector === 0) kartState.sector = 1;
-        else if (tNow > 0.5 && tNow < 0.7 && kartState.sector === 1) kartState.sector = 2;
-        else if (tNow > 0.75 && tNow < 0.92 && kartState.sector === 2) kartState.sector = 3;
-        else if (kartState.sector === 3 && tNow < 0.2 && kartState.lastProgress > 0.8) {
+        if (tNow >= 0.18 && tNow <= 0.42 && kartState.sector === 0) kartState.sector = 1;
+        else if (tNow >= 0.45 && tNow <= 0.68 && kartState.sector === 1) kartState.sector = 2;
+        else if (tNow >= 0.72 && tNow <= 0.94 && kartState.sector === 2) kartState.sector = 3;
+        else if (kartState.sector === 3 && tNow < 0.22 && kartState.lastProgress > 0.76) {
           kartState.sector = 0;
           if (kartState.lap < kartState.totalLaps) {
             kartState.lap += 1;
             sound.playRaceBeep(false);
             say(`Kart Lap ${kartState.lap}/${kartState.totalLaps}!`);
           } else {
-            const pScore = kartState.totalLaps + tNow;
+            const pScore = kartState.totalLaps + 1 + tNow;
             let pos = 1;
             for (const kr of world.kartRivals) {
               if (kr.lap + kr.t > pScore) pos += 1;
@@ -2543,7 +4095,7 @@ import { createWorld } from './src/world.js';
         }
         kartState.lastProgress = tNow;
         if (kartState.active) {
-          const pScore = kartState.lap + tNow;
+          const pScore = getUnwrappedRaceScore(kartState.lap, kartState.sector, tNow);
           let pos = 1;
           for (const kr of world.kartRivals) {
             if (kr.lap + kr.t > pScore) pos += 1;
@@ -2571,7 +4123,7 @@ import { createWorld } from './src/world.js';
       player.z = elev.z;
       player.y = elev.y + 0.14;
       player.group.position.set(player.x, player.y, player.z);
-      sound.updateDriving(false, 0, false, false);
+      sound.updateDriving(false, 0, false, 'sedan');
       sound.updateFlight(false, 0, false);
       sound.updateBoat(false, 0);
       sound.updateFootstep(false, dt, false);
@@ -2664,14 +4216,14 @@ import { createWorld } from './src/world.js';
         world.spawnParticle(bx, 0.2, bz, (Math.random() - 0.5) * 1.2, 0.4, (Math.random() - 0.5) * 1.2, 0xe0f2fe, 0.55, 0.75);
       }
 
-      $('speed-val').textContent = Math.round(Math.abs(sh.speed) * 2.1);
+      $('speed-val').textContent = Math.round(Math.abs(sh.speed) * 4.2);
       $('fuel-pct').textContent = '100%';
       $('fuel-bar').style.width = '100%';
       $('car-hp-pct').textContent = '100%';
       $('car-hp-bar').style.width = '100%';
 
       sound.updateBoat(true, Math.min(1, Math.abs(sh.speed) / sh.maxSpeed));
-      sound.updateDriving(false, 0, false, false);
+      sound.updateDriving(false, 0, false, 'sedan');
       sound.updateFlight(false, 0, false);
       sound.updateFootstep(false, dt, false);
     } else if (activeBike && !activeInterior) {
@@ -2710,9 +4262,67 @@ import { createWorld } from './src/world.js';
       player.ll.rotation.x = Math.sin(elapsed * 8 * Math.min(1, Math.abs(bk.speed) / 6)) * 0.35 - 0.85;
       player.lr.rotation.x = -Math.sin(elapsed * 8 * Math.min(1, Math.abs(bk.speed) / 6)) * 0.35 - 0.85;
 
-      sound.updateDriving(false, 0, false, false);
+      sound.updateDriving(false, 0, false, 'sedan');
       sound.updateBoat(false, 0);
       sound.updateFlight(false, 0, false);
+      sound.updateFootstep(false, dt, false);
+    } else if (activeHeli && !activeInterior) {
+      // === FLYABLE HELICOPTER (WITH SOLID ROOFTOP LANDING!) ===
+      const h = activeHeli;
+      const throttleIn = T.MathUtils.clamp(fwdIn, -1, 1);
+      const yawIn = T.MathUtils.clamp(strIn, -1, 1);
+      const climbBtn = !!keys.q || !!keys[' '] || touchFlags.climb;
+      const diveBtn = !!keys.z || touchFlags.descend;
+
+      const groundY = surfaceHeightAt(h.x, h.z, true);
+      const isGround = h.y <= groundY + 0.12 && !climbBtn;
+      h.rotorSpeed = T.MathUtils.damp(h.rotorSpeed, isGround ? 8 : 28, 3.5, dt);
+      h.mainRotor.rotation.y += h.rotorSpeed * dt;
+      h.tailRotor.rotation.x += h.rotorSpeed * 1.4 * dt;
+
+      let targetVy = 0;
+      if (climbBtn) targetVy = 16;
+      else if (diveBtn) targetVy = -14;
+      h.vy = T.MathUtils.damp(h.vy, targetVy, 5, dt);
+
+      h.heading += -yawIn * 1.85 * dt;
+      const maxSpd = h.maxSpeed;
+      if (!isGround && Math.abs(throttleIn) > 0.05) h.speed += throttleIn * 24 * dt;
+      else h.speed *= Math.exp(-1.5 * dt);
+      h.speed = T.MathUtils.clamp(h.speed, -14, maxSpd);
+
+      h.x = T.MathUtils.clamp(h.x + Math.sin(h.heading) * h.speed * dt, -1080, 1080);
+      h.z = T.MathUtils.clamp(h.z + Math.cos(h.heading) * h.speed * dt, -1080, 1080);
+      const nextGround = surfaceHeightAt(h.x, h.z, true);
+      h.y = T.MathUtils.clamp(h.y + h.vy * dt, nextGround, 190);
+      if (h.y <= nextGround + 0.05) {
+        h.y = nextGround;
+        h.vy = 0;
+        h.airborne = false;
+      } else {
+        h.airborne = true;
+      }
+      if (h.airborne) h.fuel = Math.max(0, h.fuel - 0.12 * dt);
+
+      h.group.position.set(h.x, h.y, h.z);
+      h.group.rotation.order = 'YXZ';
+      h.group.rotation.y = h.heading;
+      h.group.rotation.x = T.MathUtils.damp(h.group.rotation.x, h.airborne ? throttleIn * 0.2 : 0, 6, dt);
+      h.group.rotation.z = T.MathUtils.damp(h.group.rotation.z, h.airborne ? -yawIn * 0.16 : 0, 6, dt);
+
+      player.x = h.x;
+      player.z = h.z;
+      player.y = h.y;
+      const altM = Math.max(0, Math.round(h.y - nextGround));
+      $('speed-val').textContent = Math.round(Math.abs(h.speed) * 4.2);
+      $('alt-val').textContent = `${altM}m`;
+      $('alt-bar').style.width = `${Math.min(100, (altM / 140) * 100)}%`;
+      $('fuel-pct').textContent = `${Math.round(h.fuel)}%`;
+      $('fuel-bar').style.width = `${h.fuel}%`;
+      $('car-hp-pct').textContent = `${Math.round(h.health)}%`;
+      $('car-hp-bar').style.width = `${h.health}%`;
+      sound.updateFlight(false, 0, false);
+      sound.updatePoliceAudio(false, 0, h.airborne, elapsed);
       sound.updateFootstep(false, dt, false);
     } else if (activePlane && !activeInterior) {
       // === FLYABLE AIRPLANE FLIGHT PHYSICS ===
@@ -2791,41 +4401,38 @@ import { createWorld } from './src/world.js';
       sound.updateFlight(true, Math.min(1, p.speed / p.maxSpeed), p.isJet);
       sound.updateFootstep(false, dt, false);
     } else if (activeCar && !activeInterior) {
-      // === DRIVING PHYSICS + SPACE-ONLY DRIFT + ORIENTED GLANCING & CRASH DEFORMATION ===
+      // === DRIVING PHYSICS + SPACE-ONLY DRIFT + 4-WHEEL MOUNTAIN CLIMBING & REAL CRUMPLING ===
       const car = activeCar;
       const isWrecked = !!car.wrecked;
       const throttle = isWrecked ? 0 : T.MathUtils.clamp(fwdIn, -1, 1);
       const steerInput = T.MathUtils.clamp(strIn, -1, 1);
       const handbrake = !!keys[' '] || touchFlags.drift;
       const hasFuel = car.fuel > 0.5;
-      const wantNitro = !isWrecked && (!!keys.shift || touchFlags.nitro) && car.nitro > 4 && throttle > 0.1 && hasFuel;
 
+      // Extended realistic tank range (~6x longer driving before refuel)
       if (Math.abs(throttle) > 0.1 && hasFuel) {
-        car.fuel = Math.max(0, car.fuel - (0.32 + (wantNitro ? 0.85 : 0.22)) * dt);
-        if (car.fuel <= 0.5) say('Out of fuel! Visit VoltFuel Station (limp mode active).');
+        car.fuel = Math.max(0, car.fuel - 0.08 * dt);
+        if (car.fuel <= 0.5) say('Out of fuel! Visit any VoltFuel Station (limp mode active).');
       }
 
-      if (wantNitro && car.speed > 2) {
-        if (!car._wasNitro) sound.playTurboBurst();
-        car._wasNitro = true;
-        car.nitro = Math.max(0, car.nitro - 26 * dt);
-      } else {
-        car._wasNitro = false;
-        car.nitro = Math.min(100, car.nitro + 12 * dt);
-      }
-
-      const healthFactor = isWrecked ? 0 : (car.health < 18 ? 0.52 : 1.0);
-      const fuelFactor = hasFuel ? 1.0 : 0.30;
-      const topSpd = car.maxSpeed * (wantNitro ? 1.42 : 1.0) * healthFactor * fuelFactor;
-      const accel = (wantNitro ? 34 : 21) * healthFactor * fuelFactor;
+      const healthFactor = isWrecked ? 0 : (car.health < 18 ? 0.55 : 1.0);
+      const fuelFactor = hasFuel ? 1.0 : 0.35;
+      const is4x4 = ['g6x6', 'monster', 'jeep', 'suv'].includes(car.variant);
+      const hAhead = surfaceHeightAt(car.x + Math.sin(car.heading) * 1.5, car.z + Math.cos(car.heading) * 1.5);
+      const hBehind = surfaceHeightAt(car.x - Math.sin(car.heading) * 1.5, car.z - Math.cos(car.heading) * 1.5);
+      const gradeSin = T.MathUtils.clamp((hAhead - hBehind) / 3.0, -0.55, 0.55);
+      const climbGrip = is4x4 ? 1.0 : Math.max(0.76, 1 - Math.max(0, gradeSin) * 0.42);
+      const topSpd = car.maxSpeed * healthFactor * fuelFactor * climbGrip;
+      const accel = (is4x4 ? 23 : 21) * healthFactor * fuelFactor;
 
       if (isWrecked) {
         car.speed *= Math.exp(-3.4 * dt);
         if (Math.abs(car.speed) < 0.08) car.speed = 0;
       } else if (Math.abs(throttle) > 0.05) {
-        car.speed += throttle * accel * dt;
+        car.speed += (throttle * accel - gradeSin * (is4x4 ? 3.2 : 6.4)) * dt;
       } else {
         car.speed *= Math.exp(-2.6 * dt);
+        car.speed -= gradeSin * 5.2 * dt;
       }
       if (handbrake) car.speed *= Math.exp(-1.55 * dt);
       car.speed = T.MathUtils.clamp(car.speed, -12, Math.max(0, topSpd));
@@ -2847,7 +4454,7 @@ import { createWorld } from './src/world.js';
       const nx = T.MathUtils.clamp(car.x + vx * dt, -1080, 1080);
       const nz = T.MathUtils.clamp(car.z + vz * dt, -1080, 1080);
 
-      // Oriented Dual-Probe Collision: smoothly grazes past objects without false stopping, crumples on true impact!
+      // Oriented Dual-Probe Collision: smoothly grazes past objects without false stopping, crumples inward on true impact!
       const col = resolveCarWorldCollision(car, nx, nz, moveHeading, world.getCollidersNear(nx, nz));
       if (!isWalkableLand(col.x, col.z)) {
         car.speed *= -0.35;
@@ -2858,10 +4465,9 @@ import { createWorld } from './src/world.js';
           const impactRatio = Math.abs(dirX * col.normX + dirZ * col.normZ);
           const absSpd = Math.abs(car.speed);
 
-          if (impactRatio < 0.34) {
-            // Shallow wall/vehicle graze: glide smoothly past without braking to a stop!
+          if (impactRatio < 0.32) {
             car.speed *= 0.96;
-            if (absSpd > 7 && car.hitCd <= 0) {
+            if (absSpd > 6.5 && car.hitCd <= 0) {
               car.hitCd = 0.22;
               sound.playScrape();
               for (let s = 0; s < 3; s++) {
@@ -2879,10 +4485,10 @@ import { createWorld } from './src/world.js';
               }
             }
           } else {
-            // Real angled or head-on collision: crumple chassis vertices at exact local hit spot!
-            const impactSpeed = absSpd * (0.45 + impactRatio * 0.65);
-            if (impactSpeed > 4.2 && car.hitCd <= 0) {
-              car.hitCd = 0.28;
+            // Real angled or head-on collision with tree/wall/car: cave vertices inward at impacted corner/zone!
+            const impactSpeed = absSpd * (0.48 + impactRatio * 0.65);
+            if (impactSpeed > 3.6 && car.hitCd <= 0) {
+              car.hitCd = 0.26;
               const vYaw = car.heading + (car.driftAngle || 0);
               const cosY = Math.cos(vYaw);
               const sinY = Math.sin(vYaw);
@@ -2891,10 +4497,9 @@ import { createWorld } from './src/world.js';
               const lx = dxW * cosY - dzW * sinY;
               const lz = dxW * sinY + dzW * cosY;
               const ly = (car.rideY || 0.6) + 0.35;
-              const strength = T.MathUtils.clamp((impactSpeed - 4.0) * 0.018, 0.10, 0.42);
-              models.deformCar(car, lx, ly, lz, strength, 1.85);
+              const strength = T.MathUtils.clamp((impactSpeed - 3.4) * 0.022, 0.14, 0.52);
+              models.deformCar(car, lx, ly, lz, strength, 1.95);
 
-              // Also dent the other parked/AI car if hit!
               if (col.otherCar && col.otherCar.deformTargets && (col.otherCar.hitCd || 0) <= 0) {
                 col.otherCar.hitCd = 0.3;
                 const oYaw = col.otherCar.heading || 0;
@@ -2908,27 +4513,47 @@ import { createWorld } from './src/world.js';
                   col.otherCar.health = Math.max(0, col.otherCar.health - Math.round(impactSpeed * 1.4));
                   if (col.otherCar.health <= 0) col.otherCar.wrecked = true;
                 }
-                models.deformCar(col.otherCar, olx, (col.otherCar.rideY || 0.6) + 0.35, olz, strength * 0.85, 1.8);
+                models.deformCar(col.otherCar, olx, (col.otherCar.rideY || 0.6) + 0.35, olz, strength * 0.85, 1.85);
+                // Chain-reaction momentum pushback on traffic & police cars!
+                if ('stunTimer' in col.otherCar) {
+                  col.otherCar.vx = -col.normX * impactSpeed * 0.72;
+                  col.otherCar.vz = -col.normZ * impactSpeed * 0.72;
+                  col.otherCar.stunTimer = Math.min(1.6, 0.4 + impactSpeed * 0.04);
+                } else if ('patrolIdx' in col.otherCar) {
+                  // Hitting a POLICE car immediately triggers pursuit!
+                  addCrime(28, 'Ramming a Police Cruiser');
+                }
+                // Hitting civilian cars does NOT instantly alert police unless severe & repeated!
+                if (!('patrolIdx' in col.otherCar) && impactSpeed > 14) {
+                  civHitCounter += 1;
+                  civHitResetTimer = 10;
+                  if (civHitCounter >= 3) {
+                    civHitCounter = 0;
+                    addCrime(16, 'Reckless Hit-and-Run');
+                  }
+                }
               }
 
-              const dmg = Math.min(42, Math.round((impactSpeed - 4.0) * 2.35 * (0.45 + impactRatio)));
+              const dmg = Math.min(42, Math.round((impactSpeed - 3.4) * 2.4 * (0.45 + impactRatio)));
               car.health = Math.max(0, car.health - dmg);
-              const severity = T.MathUtils.clamp(impactSpeed / 28, 0.25, 1.0);
+              const severity = T.MathUtils.clamp(impactSpeed / 26, 0.25, 1.0);
               sound.playCrash(severity);
               crashShake = Math.min(1.0, crashShake + severity * 0.82);
               crashFlash = Math.min(1.0, 0.35 + severity * 0.65);
 
-              for (let s = 0; s < 8; s++) {
+              // Bark / Leaf / Spark debris at exact impact coordinate
+              for (let s = 0; s < 10; s++) {
+                const pCol = s % 4 === 0 ? 0x22c55e : (s % 3 === 0 ? 0x78350f : 0xfbbf24);
                 world.spawnParticle(
                   col.hitWorldX,
-                  car.y + 0.65,
+                  car.y + 0.7,
                   col.hitWorldZ,
-                  (Math.random() - 0.5) * 6,
-                  2.2 + Math.random() * 3.2,
-                  (Math.random() - 0.5) * 6,
-                  s % 3 === 0 ? 0x334155 : 0xfbbf24,
-                  0.42,
-                  s % 3 === 0 ? 0.32 : 0.26
+                  (Math.random() - 0.5) * 6.5,
+                  2.2 + Math.random() * 3.4,
+                  (Math.random() - 0.5) * 6.5,
+                  pCol,
+                  0.45,
+                  s % 4 === 0 ? 0.34 : 0.26
                 );
               }
 
@@ -2959,30 +4584,110 @@ import { createWorld } from './src/world.js';
         }
         car.x = col.x;
         car.z = col.z;
-        car.y = surfaceHeightAt(car.x, car.z);
       }
 
-      // Terrain Pitch & Body Roll
-      const hFwd = surfaceHeightAt(car.x + Math.sin(car.heading) * 1.6, car.z + Math.cos(car.heading) * 1.6);
-      const hBack = surfaceHeightAt(car.x - Math.sin(car.heading) * 1.6, car.z - Math.cos(car.heading) * 1.6);
-      const slopePitch = -Math.atan2(hFwd - hBack, 3.2);
-
+      // 4-Wheel Mountain & Slope Grounding (never floats in thin air on hills!)
       const visualYaw = car.heading + car.driftAngle;
-      car.group.position.set(car.x, car.y, car.z);
-      car.group.rotation.y = visualYaw;
-      car.group.rotation.x = T.MathUtils.damp(car.group.rotation.x, slopePitch - throttle * 0.02, 10, dt);
-      car.group.rotation.z = T.MathUtils.damp(car.group.rotation.z, steerInput * speedFactor * (isDrifting ? 0.08 : 0.045), 8, dt);
+      const sinV = Math.sin(visualYaw);
+      const cosV = Math.cos(visualYaw);
+      const trackW = (car.halfW || 0.95) * 0.88;
+      const wheelBaseZ = (car.halfL || 2.1) * 0.62;
+      const hFL = surfaceHeightAt(car.x + cosV * trackW + sinV * wheelBaseZ, car.z - sinV * trackW + cosV * wheelBaseZ);
+      const hFR = surfaceHeightAt(car.x - cosV * trackW + sinV * wheelBaseZ, car.z + sinV * trackW + cosV * wheelBaseZ);
+      const hRL = surfaceHeightAt(car.x + cosV * trackW - sinV * wheelBaseZ, car.z - sinV * trackW - cosV * wheelBaseZ);
+      const hRR = surfaceHeightAt(car.x - cosV * trackW - sinV * wheelBaseZ, car.z + sinV * trackW - cosV * wheelBaseZ);
+      const groundAvg = (hFL + hFR + hRL + hRR) * 0.25;
 
-      const targetSteer = isDrifting ? steerInput * 0.38 : -steerInput * 0.52; // counter-steer look during Space drift!
+      // Vertical terrain hug + crest gravity so tires grip ridges naturally without floating
+      if (car.y > groundAvg + 0.14) {
+        car.vy = (car.vy || 0) - 26 * dt;
+        car.y += car.vy * dt;
+        if (car.y <= groundAvg) {
+          car.y = groundAvg;
+          car.vy = 0;
+        }
+      } else {
+        car.y = T.MathUtils.damp(car.y, groundAvg, 26, dt);
+        car.vy = 0;
+      }
+
+      const slopePitch = -Math.atan2((hFL + hFR) * 0.5 - (hRL + hRR) * 0.5, wheelBaseZ * 2.0);
+      const slopeRoll = -Math.atan2((hFL + hRL) * 0.5 - (hFR + hRR) * 0.5, trackW * 2.0);
+
+      car.group.position.set(car.x, car.y, car.z);
+      car.group.rotation.order = 'YXZ';
+      car.group.rotation.y = visualYaw;
+      car.group.rotation.x = T.MathUtils.damp(car.group.rotation.x, slopePitch, 18, dt);
+      car.group.rotation.z = T.MathUtils.damp(car.group.rotation.z, slopeRoll, 18, dt);
+
+      // Adjust individual tire suspension only for terrain micro-bumps relative to car plane
+      if (car.wheelMounts) {
+        const curPitch = car.group.rotation.x;
+        const curRoll = car.group.rotation.z;
+        for (const wm of car.wheelMounts) {
+          const wx = car.x + cosV * wm.baseX + sinV * wm.baseZ;
+          const wz = car.z - sinV * wm.baseX + cosV * wm.baseZ;
+          const wy = surfaceHeightAt(wx, wz);
+          const planeDeltaY = -Math.sin(curPitch) * wm.baseZ + Math.sin(curRoll) * wm.baseX;
+          const resid = T.MathUtils.clamp((wy - car.y) - planeDeltaY, -0.18, 0.18);
+          wm.steerPivot.position.y = T.MathUtils.damp(wm.steerPivot.position.y, wm.baseY + resid, 22, dt);
+        }
+      }
+
+      // Forward-pointing dynamic SpotLight — daytime OFF until player presses L!
+      if (nightAmt > 0.45 && !car.lightsOn && !isWrecked && !nightLightsPrompted) {
+        nightLightsPrompted = true;
+        say('Nightfall — press L to turn on headlights!');
+      } else if (nightAmt < 0.15) {
+        nightLightsPrompted = false;
+      }
+      if (carHeadSpot && carHeadTarget) {
+        const lightsAlive = !isWrecked && !!car.lightsOn && !(car.brokenHL && car.brokenHR);
+        carHeadSpot.intensity = lightsAlive ? (1.6 + nightAmt * 2.1) : 0;
+        const fL = (car.halfL || 2.1) + 0.1;
+        carHeadSpot.position.set(car.x + sinV * fL, car.y + 0.95, car.z + cosV * fL);
+        carHeadTarget.position.set(car.x + sinV * (fL + 18), car.y - 0.8, car.z + cosV * (fL + 18));
+      }
+
+      // Spring-damper chassis suspension squat/dive/roll (Amartizator effect!)
+      const curY = car.y;
+      const dHeight = curY - (car._prevGroundY ?? curY);
+      car._prevGroundY = curY;
+      car.suspY = car.suspY || 0;
+      car.suspVel = (car.suspVel || 0) - dHeight * 3.2;
+      const springF = -68 * car.suspY - 12.0 * car.suspVel;
+      car.suspVel += springF * dt;
+      car.suspY = T.MathUtils.clamp(car.suspY + car.suspVel * dt, -0.14, 0.14);
+
+      const braking = !isWrecked && ((throttle < -0.1 && car.speed > 1) || handbrake);
+      const accelSquat = isWrecked ? 0 : (braking ? 0.042 : (throttle < -0.05 ? 0.032 : -throttle * 0.034));
+      const bodyRoll = steerInput * speedFactor * (isDrifting ? 0.075 : 0.042);
+      if (car.chassisGroup) {
+        car.chassisGroup.position.y = car.suspY;
+        car.chassisGroup.rotation.x = T.MathUtils.damp(car.chassisGroup.rotation.x, accelSquat, 10, dt);
+        car.chassisGroup.rotation.z = T.MathUtils.damp(car.chassisGroup.rotation.z, bodyRoll, 9, dt);
+      }
+
+      // Vehicular collisions with pedestrians & police officers!
+      if (Math.abs(car.speed) > 4.2) {
+        for (const arr of [world.npcs, world.policeOfficers]) {
+          for (const a of arr) {
+            if (a.dead || a.companionActive || a.hitCd > 0) continue;
+            if (Math.hypot(car.x - a.x, car.z - a.z) < 2.1) {
+              const impactDmg = Math.min(100, Math.round(Math.abs(car.speed) * 6.5));
+              sound.playCrash(0.45);
+              hitActor(a, impactDmg, 'Vehicular Assault');
+            }
+          }
+        }
+      }
+
+      const targetSteer = isDrifting ? steerInput * 0.38 : -steerInput * 0.52;
       car.steerAngle = T.MathUtils.damp(car.steerAngle, targetSteer, 10, dt);
       for (const fs of car.frontSteers) fs.rotation.y = car.steerAngle;
       for (const w of car.wheels) w.rotation.x += car.speed * dt * 2.2;
 
-      const braking = !isWrecked && ((throttle < -0.1 && car.speed > 1) || handbrake);
       car.taillightMat.emissiveIntensity = isWrecked ? 0.08 : (braking ? 1.85 : 0.45);
-      car.flameMat.opacity = wantNitro ? (0.7 + Math.random() * 0.25) : 0;
-      car.flameL.scale.setScalar(wantNitro ? 0.85 + Math.random() * 0.4 : 0.01);
-      car.flameR.scale.setScalar(wantNitro ? 0.85 + Math.random() * 0.4 : 0.01);
 
       if (!isWrecked && car.health < 45 && Math.random() < 0.3) {
         const hx = car.x + Math.sin(visualYaw) * 1.6;
@@ -2995,12 +4700,10 @@ import { createWorld } from './src/world.js';
       if (isDrifting) {
         const rz = car.rearWheelZ ?? -1.35;
         const trk = car.rearWheelTrack ?? 1.0;
-        const sinY = Math.sin(visualYaw);
-        const cosY = Math.cos(visualYaw);
-        const lwX = car.x + cosY * (-trk) + sinY * rz;
-        const lwZ = car.z - sinY * (-trk) + cosY * rz;
-        const rwX = car.x + cosY * trk + sinY * rz;
-        const rwZ = car.z - sinY * trk + cosY * rz;
+        const lwX = car.x + cosV * (-trk) + sinV * rz;
+        const lwZ = car.z - sinV * (-trk) + cosV * rz;
+        const rwX = car.x + cosV * trk + sinV * rz;
+        const rwZ = car.z - sinV * trk + cosV * rz;
 
         if (skidTimer >= 0.045) {
           skidTimer = 0;
@@ -3025,24 +4728,16 @@ import { createWorld } from './src/world.js';
         driftRewardTimer = 0;
       }
 
-      if (wantNitro && Math.random() < 0.85) {
-        const bx = car.x - Math.sin(visualYaw) * 2.2;
-        const bz = car.z - Math.cos(visualYaw) * 2.2;
-        world.spawnParticle(bx, car.y + 0.3, bz, -vx * 0.15, 0.5, -vz * 0.15, 0x38bdf8, 0.35, 0.55);
-      }
-
       player.x = car.x;
       player.z = car.z;
       player.y = car.y;
       $('speed-val').textContent = Math.round(Math.abs(car.speed) * 4.2);
-      $('nitro-pct').textContent = `${Math.round(car.nitro)}%`;
-      $('nitro-bar').style.width = `${car.nitro}%`;
       $('fuel-pct').textContent = `${Math.round(car.fuel)}%`;
       $('fuel-bar').style.width = `${car.fuel}%`;
       $('car-hp-pct').textContent = `${Math.round(car.health)}%`;
       $('car-hp-bar').style.width = `${car.health}%`;
 
-      sound.updateDriving(!isWrecked, isWrecked ? 0 : Math.min(1, Math.abs(car.speed) / 36), wantNitro, isDrifting);
+      sound.updateDriving(!isWrecked, isWrecked ? 0 : Math.min(1, Math.abs(car.speed) / Math.max(12, car.maxSpeed)), isDrifting, car.variant);
       sound.updateFootstep(false, dt, false);
     } else if (skydiving) {
       // === PARACHUTE SKYDIVING DESCENT ===
@@ -3068,12 +4763,13 @@ import { createWorld } from './src/world.js';
       player.group.rotation.y = player.heading;
       player.ll.rotation.x = 0.25;
       player.lr.rotation.x = -0.25;
-      sound.updateDriving(false, 0, false, false);
+      sound.updateDriving(false, 0, false, 'sedan');
       sound.updateFlight(false, 0, false);
       sound.updateFootstep(false, dt, false);
     } else {
       // === ON-FOOT WALK / SPRINT / SIT / SLEEP ===
-      sound.updateDriving(false, 0, false, false);
+      if (carHeadSpot) carHeadSpot.intensity = 0;
+      sound.updateDriving(false, 0, false, 'sedan');
       sound.updateFlight(false, 0, false);
 
       if (sleepAnimTimer > 0) {
@@ -3094,15 +4790,15 @@ import { createWorld } from './src/world.js';
         player.group.position.set(sittingState.x, sittingState.y - 0.14, sittingState.z);
         player.group.rotation.y = sittingState.rotY;
       } else if (sleepAnimTimer <= 0) {
-        const sprinting = moving && (sprintToggle || !!keys.shift);
-        sound.updateFootstep(moving, dt, sprinting);
+        const sprinting = moving && !!keys.shift;
+        sound.updateFootstep(moving && player.grounded, dt, sprinting);
 
         if (moving) {
           const fw = fwdIn / Math.max(1, len);
           const sd = strIn / Math.max(1, len);
           const dx = sd * Math.cos(camYaw) - fw * Math.sin(camYaw);
           const dz = -sd * Math.sin(camYaw) - fw * Math.cos(camYaw);
-          const walkSpeed = sprinting ? 12.4 : 6.6;
+          const walkSpeed = sprinting ? 11.4 : 6.4;
           let nx = player.x + dx * walkSpeed * dt;
           let nz = player.z + dz * walkSpeed * dt;
 
@@ -3110,11 +4806,18 @@ import { createWorld } from './src/world.js';
             const z = activeInterior.zone;
             nx = T.MathUtils.clamp(nx, z.originX - z.halfW, z.originX + z.halfW);
             nz = T.MathUtils.clamp(nz, z.originZ - z.halfD, z.originZ + z.halfD);
+            // Keep on 2F deck safely away from drop except via stairs
+            if (player.y > 2.5 && z.upperDecks) {
+              for (const ud of z.upperDecks) {
+                if (nz > ud.maxZ - 0.15 && (nx < ud.stairMinX || nx > ud.stairMaxX)) {
+                  nz = ud.maxZ - 0.15;
+                }
+              }
+            }
             const col = resolveRectColliders(nx, nz, 0.45, z.colliders);
             nx = col.x;
             nz = col.z;
           } else if (player.y > 20) {
-            // Safe guardrails on 40F Skyscraper Skydeck Observatory!
             nx = T.MathUtils.clamp(nx, -59.5, -43.2);
             nz = T.MathUtils.clamp(nz, -58.5, -45.5);
           } else {
@@ -3135,21 +4838,39 @@ import { createWorld } from './src/world.js';
           player.z = nz;
           player.heading = Math.atan2(dx, dz);
 
-          if (sprinting && Math.random() < 0.35 && !activeInterior) {
+          if (sprinting && player.grounded && Math.random() < 0.25 && !activeInterior) {
             world.spawnParticle(player.x, player.y + 0.1, player.z, -dx * 0.4, 0.7, -dz * 0.4, 0xd6d3d1, 0.35, 0.35);
           }
         }
 
-        player.y = activeInterior ? 0 : surfaceHeightAt(player.x, player.z, player.y > 20);
-        const walkRate = (sprintToggle || keys.shift) ? 17.5 : 10.2;
-        const walkAmp = moving ? ((sprintToggle || keys.shift) ? 1.08 : 0.52) : 0;
+        const floorY = activeInterior
+          ? getInteriorFloorY(activeInterior.zone, player.x, player.z, player.y)
+          : surfaceHeightAt(player.x, player.z, player.y > 2.0);
+        if (!player.grounded || player.y > floorY + 0.04) {
+          player.vy -= 24 * dt;
+          player.y += player.vy * dt;
+          if (player.y <= floorY) {
+            player.y = floorY;
+            player.vy = 0;
+            player.grounded = true;
+          }
+        } else {
+          player.y = floorY;
+          player.vy = 0;
+          player.grounded = true;
+        }
+
+        const walkRate = keys.shift ? 14.0 : 9.2;
+        const walkAmp = (!player.grounded) ? 0 : (moving ? (keys.shift ? 0.74 : 0.42) : 0);
         const sw = Math.sin(elapsed * walkRate) * walkAmp;
-        player.torso.rotation.x = T.MathUtils.damp(player.torso.rotation.x, (moving && (sprintToggle || keys.shift)) ? 0.30 : (moving ? 0.04 : 0), 12, dt);
-        player.ll.rotation.x = sw;
-        player.lr.rotation.x = -sw;
-        player.al.rotation.x = -sw * ((sprintToggle || keys.shift) ? 0.95 : 0.65);
-        player.ar.rotation.x = sw * ((sprintToggle || keys.shift) ? 0.95 : 0.65);
-        const bounce = moving ? Math.abs(Math.sin(elapsed * walkRate)) * ((sprintToggle || keys.shift) ? 0.14 : 0.05) : 0;
+        player.torso.rotation.x = T.MathUtils.damp(player.torso.rotation.x, (moving && keys.shift) ? 0.14 : (moving ? 0.03 : 0), 12, dt);
+        player.ll.rotation.x = player.grounded ? sw : 0.35;
+        player.lr.rotation.x = player.grounded ? -sw : -0.35;
+        player.al.rotation.x = -sw * 0.65;
+        if (fireCooldown <= 0.15) {
+          player.ar.rotation.x = isWeaponEquipped() ? -0.95 : sw * 0.65;
+        }
+        const bounce = (moving && player.grounded) ? Math.abs(Math.sin(elapsed * walkRate)) * (keys.shift ? 0.06 : 0.028) : 0;
         player.group.position.set(player.x, player.y + bounce, player.z);
         player.group.rotation.y = player.heading;
       }
@@ -3254,8 +4975,36 @@ import { createWorld } from './src/world.js';
       nearKartGrid = false;
     }
 
-    // Traffic, Buses, Race Rivals, Kart Rivals & Auto-Dodging Pedestrians/Robots
+    if (civHitResetTimer > 0) {
+      civHitResetTimer -= dt;
+      if (civHitResetTimer <= 0) civHitCounter = 0;
+    }
+
+    // Pedestrian English Voice Complaints when blocked or nearly hit by player!
+    if (!activeInterior && !activePlane && !activeHeli && !activeShip) {
+      const pxCheck = activeCar ? activeCar.x : player.x;
+      const pzCheck = activeCar ? activeCar.z : player.z;
+      const complainLines = activeCar
+        ? ['Hey! Watch where you are driving!', 'Seriously? Move your car!', 'Get off the sidewalk!', 'Hey, I am walking here!']
+        : ['Excuse me! Watch where you are going!', 'Hey, stop blocking the path!', 'Whoa, give me some space!', 'Mind yourself!'];
+      for (const n of world.npcs) {
+        if (n.voiceCd > 0) n.voiceCd -= dt;
+        if (n.dead || n.isRobot || n.companionActive || n.voiceCd > 0) continue;
+        const dPed = Math.hypot(n.x - pxCheck, n.z - pzCheck);
+        if (dPed < (activeCar ? 4.4 : 2.3)) {
+          n.voiceCd = 7.5 + Math.random() * 5.0;
+          const line = complainLines[Math.floor(Math.random() * complainLines.length)];
+          sound.speakPedestrian(line, n.gender === 'female' ? 1.18 : 0.92);
+          break;
+        }
+      }
+    }
+
+    // Traffic, Buses, Race Rivals, Kart Rivals, Police, Helicopter, Tank, Nolt Taxi & Companion
     world.updateTrafficAndPedestrians(dt, elapsed, activeCar, raceState.active || kartState.active);
+    updatePoliceAndHeli(dt);
+    updateNoltTaxi(dt);
+    updateCompanion(dt);
 
     // Collectibles
     if (!activeInterior) {
@@ -3286,15 +5035,20 @@ import { createWorld } from './src/world.js';
 
     // Nearest Interactable & HUD Place Label
     near = null;
-    if (!activeCar && !activePlane && !activeBike && !activeShip && !skydiving && !elevatorRide) {
+    if (!activeCar && !activePlane && !activeBike && !activeShip && !skydiving && !elevatorRide && world.noltTaxi.phase !== 'driving') {
       let best = 999;
       if (activeInterior) {
         for (const item of activeInterior.zone.interactables) {
+          if (Math.abs((item.y || 0) - player.y) > 2.2) continue;
           const d = Math.hypot(player.x - item.x, player.z - item.z);
           if (d < item.r && d < best) { near = item; best = d; }
         }
         const intNames = {
           home: 'Home Villa (1st-Person)',
+          house_multi: 'Residence (1st-Person)',
+          tower_multi: 'Tower Interior (1st-Person)',
+          police_hq: 'Police HQ (1st-Person)',
+          prison_block: 'State Prison (1st-Person)',
           shop: 'FreshMart (1st-Person)',
           cafe: 'Horizon Café (1st-Person)',
           clothes: 'Aura Boutique (1st-Person)',
@@ -3304,6 +5058,12 @@ import { createWorld } from './src/world.js';
         };
         $('place').textContent = intNames[activeInterior.key] || 'Indoors';
       } else {
+        if (world.flyableHelis) {
+          for (const hl of world.flyableHelis) {
+            const d = Math.hypot(player.x - hl.x, player.z - hl.z);
+            if (Math.abs(player.y - hl.y) < 3.5 && d < 4.8 && d < best) { near = { type: 'heli', name: `Fly ${hl.name}`, heli: hl }; best = d; }
+          }
+        }
         for (const pl of world.flyablePlanes) {
           const d = Math.hypot(player.x - pl.x, player.z - pl.z);
           if (d < 5.2 && d < best) { near = { type: 'plane', name: `Fly ${pl.name}`, plane: pl }; best = d; }
@@ -3340,9 +5100,10 @@ import { createWorld } from './src/world.js';
           if (d < pl.r && d < best) { near = pl; best = d; }
         }
         for (const n of world.npcs) {
+          if (n.dead) continue;
           const d = Math.hypot(player.x - n.x, player.z - n.z);
-          if (d < 2.6 && d < best) {
-            near = { type: 'npc', name: `Talk to ${n.name}`, npcName: n.name, npcRole: n.role, isRobot: n.isRobot };
+          if (d < 2.7 && d < best) {
+            near = { type: 'npc', name: `Talk to ${n.name}`, npcName: n.name, npcRole: n.role, isRobot: n.isRobot, npcObj: n };
             best = d;
           }
         }
@@ -3362,12 +5123,17 @@ import { createWorld } from './src/world.js';
       $('place').textContent = `Sea · ${activeShip.name}`;
     } else if (activeBike) {
       $('place').textContent = `${world.getDistrictName(activeBike.x, activeBike.z)} · ${activeBike.name}`;
+    } else if (activeHeli) {
+      const alt = Math.max(0, Math.round(activeHeli.y - surfaceHeightAt(activeHeli.x, activeHeli.z, true)));
+      $('place').textContent = `Air · ${activeHeli.name} (${alt}m)`;
     } else if (activePlane) {
-      const alt = Math.max(0, Math.round(activePlane.y - surfaceHeightAt(activePlane.x, activePlane.z)));
+      const alt = Math.max(0, Math.round(activePlane.y - surfaceHeightAt(activePlane.x, activePlane.z, true)));
       $('place').textContent = `Sky · ${activePlane.name} (${alt}m)`;
     } else if (skydiving) {
       $('place').textContent = 'Skydiving · Parachute Active';
-    } else {
+    } else if (world.noltTaxi.phase === 'driving') {
+      $('place').textContent = `Nolt Ride → ${world.noltTaxi.destName || 'Destination'}`;
+    } else if (activeCar) {
       $('place').textContent = inDriveThru
         ? 'ByteBurger Drive-Thru'
         : activeCar.wrecked
@@ -3405,6 +5171,9 @@ import { createWorld } from './src/world.js';
     } else if (activePlane) {
       const alt = activePlane.y - surfaceHeightAt(activePlane.x, activePlane.z);
       $('action').textContent = alt > 3.5 ? 'Parachute Eject (E)' : 'Exit Plane (E)';
+    } else if (activeHeli) {
+      const alt = activeHeli.y - surfaceHeightAt(activeHeli.x, activeHeli.z, true);
+      $('action').textContent = alt > 3.5 ? 'Parachute (E)' : 'Exit Heli (E)';
     } else if (!activeCar) {
       $('action').textContent = sittingState ? 'Stand Up (E)' : (near ? `${near.name} (E)` : 'Interact (E)');
     } else if (inDriveThru) {
@@ -3431,18 +5200,19 @@ import { createWorld } from './src/world.js';
     if (mapTimer >= 0.08) {
       mapTimer = 0;
       drawMinimap();
+      drawLiveMap();
     }
 
     // Smooth Damped Camera (Automatic 1st-Person indoors!)
-    const targetX = activePlane ? activePlane.x : (activeShip ? activeShip.x : (activeCar ? activeCar.x : (activeBike ? activeBike.x : player.x)));
-    const targetY = activePlane ? activePlane.y + 1.4 : (activeShip ? activeShip.y + 1.5 : (activeCar ? activeCar.y + 1.15 : (activeBike ? activeBike.y + 1.3 : player.y + 1.45)));
-    const targetZ = activePlane ? activePlane.z : (activeShip ? activeShip.z : (activeCar ? activeCar.z : (activeBike ? activeBike.z : player.z)));
+    const targetX = activeHeli ? activeHeli.x : (activePlane ? activePlane.x : (activeShip ? activeShip.x : (activeCar ? activeCar.x : (activeBike ? activeBike.x : player.x))));
+    const targetY = activeHeli ? activeHeli.y + 1.8 : (activePlane ? activePlane.y + 1.4 : (activeShip ? activeShip.y + 1.5 : (activeCar ? activeCar.y + 1.15 : (activeBike ? activeBike.y + 1.3 : player.y + 1.45))));
+    const targetZ = activeHeli ? activeHeli.z : (activePlane ? activePlane.z : (activeShip ? activeShip.z : (activeCar ? activeCar.z : (activeBike ? activeBike.z : player.z))));
     _targetPos.set(targetX, targetY, targetZ);
 
     let desiredFov = 58;
     if (activeInterior) {
-      // Pure 1st-person eye-level camera indoors!
-      const eyeY = 1.66;
+      // Pure 1st-person eye-level camera indoors (tracks ground & 2nd floor stairs!)
+      const eyeY = player.y + 1.66;
       const pitchOff = (camPitch - 0.25) * 4.5;
       _desiredCamPos.set(player.x, eyeY, player.z);
       _targetPos.set(
@@ -3453,6 +5223,14 @@ import { createWorld } from './src/world.js';
       desiredFov = 68;
       camPos.copy(_desiredCamPos);
       camLook.copy(_targetPos);
+    } else if (activeHeli) {
+      const followYaw = activeHeli.heading + Math.PI;
+      _desiredCamPos.set(
+        targetX + Math.sin(followYaw) * 14.5,
+        targetY + 5.6 + camPitch * 4.5,
+        targetZ + Math.cos(followYaw) * 14.5
+      );
+      desiredFov = 64;
     } else if (activePlane) {
       const followYaw = activePlane.heading + Math.PI;
       const spdRatio = Math.min(1, activePlane.speed / activePlane.maxSpeed);
@@ -3485,10 +5263,10 @@ import { createWorld } from './src/world.js';
         targetY + height,
         targetZ + Math.cos(followYaw) * dist
       );
-      desiredFov = 58 + spdRatio * 14 + (activeCar._wasNitro ? 6 : 0);
+      desiredFov = 58 + spdRatio * 14;
     } else {
       const dist = camMode === 1 ? 5.6 : (activeBike ? 7.2 : (skydiving ? 10.5 : 8.6));
-      const sprinting = sprintToggle || !!keys.shift;
+      const sprinting = !!keys.shift;
       _desiredCamPos.set(
         targetX + Math.sin(camYaw) * dist,
         targetY + (skydiving ? 3.8 : 2.4) + camPitch * 4.5,
@@ -3586,12 +5364,18 @@ import { createWorld } from './src/world.js';
   }
 
   buildCityDirectory();
-  syncSprintUI();
+  sound.setRadioStation(state.radioStation, false);
+  $('live-map-panel').classList.toggle('hidden', !state.liveMapOpen);
+  $('btn-live-map').classList.toggle('active', state.liveMapOpen);
+  $('btn-route-home').classList.toggle('active', state.routeHome);
+  $('btn-live-map-zoom').textContent = state.liveMapCountry ? 'Country' : 'City';
+  $('btn-live-map-zoom').classList.toggle('active', state.liveMapCountry);
   world.updateCulling(player.x, player.z, state.renderDist);
   updateHud();
   drawMinimap();
+  drawLiveMap();
   loading.style.display = 'none';
-  say('Welcome to Novaterra! Press P for Phone (ChatsApp), I for Bag, or E to enter buildings & vehicles!');
+  say('Welcome to Novaterra! P: Phone/Nolt/FM · I: Bag/Weapons · V/Tab: Live Map · Space: Jump · E: Enter All Buildings!');
   tick();
 
   if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {

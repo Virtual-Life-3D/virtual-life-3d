@@ -1,15 +1,40 @@
-// Procedural Web Audio API synthesizer for driving, footsteps, horns, refuel, repair, stadium, and race feedback
+// Procedural Web Audio API synthesizer: 6-speed manual transmission engine audio,
+// per-class vehicle acoustics, 6 copyright-free FM radio stations + Human DJ voice synthesis
 export class SoundEngine {
   constructor() {
     this.ctx = null;
     this.muted = false;
     this.engineOsc1 = null;
     this.engineOsc2 = null;
+    this.engineSub = null;
     this.engineGain = null;
     this.engineFilter = null;
+    this.engineShaper = null;
     this.screechSource = null;
     this.screechGain = null;
     this.screechFilter = null;
+
+    // Manual gearbox state
+    this.currentGear = 1;
+    this.smoothRpm = 0.22;
+    this.shiftCutTimer = 0;
+
+    // Siren & Helicopter loops
+    this.sirenOsc = null;
+    this.sirenGain = null;
+    this.heliOsc = null;
+    this.heliGain = null;
+    this.heliFilter = null;
+
+    // FM Radio State (0 = Off, 1..6 = Stations)
+    this.radioStation = 0;
+    this.radioBeatTimer = 0;
+    this.radioStep = 0;
+    this.radioPhrase = 0;
+    this.djTimer = 14;
+    this.djDuckTimer = 0;
+    this.djIdx = 0;
+
     this.started = false;
     this.stepTimer = 0;
   }
@@ -28,43 +53,74 @@ export class SoundEngine {
       this.started = true;
       this._setupEngineLoop();
       this._setupScreechLoop();
+      this._setupPoliceLoops();
     } catch (_) {}
   }
 
   setMuted(m) {
     this.muted = !!m;
-    if (this.engineGain && this.ctx) {
-      this.engineGain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.05);
+    const t = this.ctx ? this.ctx.currentTime : 0;
+    if (this.engineGain && this.ctx) this.engineGain.gain.setTargetAtTime(0, t, 0.05);
+    if (this.screechGain && this.ctx) this.screechGain.gain.setTargetAtTime(0, t, 0.05);
+    if (this.sirenGain && this.ctx) this.sirenGain.gain.setTargetAtTime(0, t, 0.05);
+    if (this.heliGain && this.ctx) this.heliGain.gain.setTargetAtTime(0, t, 0.05);
+    if (this.muted && window.speechSynthesis) {
+      try { window.speechSynthesis.cancel(); } catch (_) {}
     }
-    if (this.screechGain && this.ctx) {
-      this.screechGain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.05);
+  }
+
+  _makeWarmCurve() {
+    const n = 256;
+    const curve = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      const x = (i * 2) / n - 1;
+      curve[i] = Math.tanh(x * 1.9);
     }
+    return curve;
   }
 
   _setupEngineLoop() {
     const ctx = this.ctx;
     this.engineOsc1 = ctx.createOscillator();
     this.engineOsc2 = ctx.createOscillator();
+    this.engineSub = ctx.createOscillator();
+    this.engineShaper = ctx.createWaveShaper();
     this.engineFilter = ctx.createBiquadFilter();
     this.engineGain = ctx.createGain();
+    const osc2Gain = ctx.createGain();
+    const subGain = ctx.createGain();
 
-    this.engineOsc1.type = 'sawtooth';
-    this.engineOsc2.type = 'triangle';
-    this.engineOsc1.frequency.value = 52;
-    this.engineOsc2.frequency.value = 104;
+    this.engineOsc1.type = 'triangle';
+    this.engineOsc2.type = 'sine';
+    this.engineSub.type = 'sine';
+    this.engineOsc1.frequency.value = 46;
+    this.engineOsc2.frequency.value = 92;
+    this.engineSub.frequency.value = 23;
+
+    osc2Gain.gain.value = 0.42;
+    subGain.gain.value = 0.85;
+
+    this.engineShaper.curve = this._makeWarmCurve();
+    this.engineShaper.oversample = '2x';
 
     this.engineFilter.type = 'lowpass';
-    this.engineFilter.frequency.value = 260;
-
+    this.engineFilter.frequency.value = 210;
+    this.engineFilter.Q.value = 0.85;
     this.engineGain.gain.value = 0;
 
-    this.engineOsc1.connect(this.engineFilter);
-    this.engineOsc2.connect(this.engineFilter);
+    this.engineOsc1.connect(this.engineShaper);
+    this.engineOsc2.connect(osc2Gain);
+    osc2Gain.connect(this.engineShaper);
+    this.engineSub.connect(subGain);
+    subGain.connect(this.engineShaper);
+
+    this.engineShaper.connect(this.engineFilter);
     this.engineFilter.connect(this.engineGain);
     this.engineGain.connect(ctx.destination);
 
     this.engineOsc1.start();
     this.engineOsc2.start();
+    this.engineSub.start();
   }
 
   _setupScreechLoop() {
@@ -72,9 +128,7 @@ export class SoundEngine {
     const len = ctx.sampleRate * 1.5;
     const buffer = ctx.createBuffer(1, len, ctx.sampleRate);
     const data = buffer.getChannelData(0);
-    for (let i = 0; i < len; i++) {
-      data[i] = (Math.random() * 2 - 1) * 0.5;
-    }
+    for (let i = 0; i < len; i++) data[i] = (Math.random() * 2 - 1) * 0.5;
     this.screechSource = ctx.createBufferSource();
     this.screechSource.buffer = buffer;
     this.screechSource.loop = true;
@@ -82,7 +136,7 @@ export class SoundEngine {
     this.screechFilter = ctx.createBiquadFilter();
     this.screechFilter.type = 'bandpass';
     this.screechFilter.frequency.value = 1150;
-    this.screechFilter.Q.value = 6.5;
+    this.screechFilter.Q.value = 6.0;
 
     this.screechGain = ctx.createGain();
     this.screechGain.gain.value = 0;
@@ -93,40 +147,342 @@ export class SoundEngine {
     this.screechSource.start();
   }
 
-  updateDriving(active, speedRatio, turbo, drifting) {
+  _setupPoliceLoops() {
+    const ctx = this.ctx;
+    this.sirenOsc = ctx.createOscillator();
+    this.sirenOsc.type = 'triangle';
+    this.sirenOsc.frequency.value = 680;
+    this.sirenGain = ctx.createGain();
+    this.sirenGain.gain.value = 0;
+    this.sirenOsc.connect(this.sirenGain);
+    this.sirenGain.connect(ctx.destination);
+    this.sirenOsc.start();
+
+    this.heliOsc = ctx.createOscillator();
+    this.heliOsc.type = 'sawtooth';
+    this.heliOsc.frequency.value = 26;
+    this.heliFilter = ctx.createBiquadFilter();
+    this.heliFilter.type = 'lowpass';
+    this.heliFilter.frequency.value = 160;
+    this.heliGain = ctx.createGain();
+    this.heliGain.gain.value = 0;
+    this.heliOsc.connect(this.heliFilter);
+    this.heliFilter.connect(this.heliGain);
+    this.heliGain.connect(ctx.destination);
+    this.heliOsc.start();
+  }
+
+  updatePoliceAudio(sirenActive, sirenProximity, heliActive, elapsed) {
+    if (!this.started || !this.ctx || !this.sirenGain) return;
+    const t = this.ctx.currentTime;
+    if (this.muted || !sirenActive) {
+      this.sirenGain.gain.setTargetAtTime(0, t, 0.08);
+    } else {
+      const freq = 640 + Math.sin(elapsed * 5.2) * 210;
+      this.sirenOsc.frequency.setTargetAtTime(freq, t, 0.03);
+      this.sirenGain.gain.setTargetAtTime(0.015 + sirenProximity * 0.036, t, 0.08);
+    }
+
+    if (this.muted || !heliActive) {
+      this.heliGain.gain.setTargetAtTime(0, t, 0.1);
+    } else {
+      const chop = 0.02 + Math.abs(Math.sin(elapsed * 18)) * 0.024;
+      this.heliOsc.frequency.setTargetAtTime(24 + Math.sin(elapsed * 3) * 2, t, 0.05);
+      this.heliGain.gain.setTargetAtTime(chop, t, 0.04);
+    }
+  }
+
+  _speakDj(line) {
+    if (this.muted || !line || typeof window === 'undefined' || !window.speechSynthesis) return;
+    try {
+      const synth = window.speechSynthesis;
+      if (synth.speaking) synth.cancel();
+      const utter = new SpeechSynthesisUtterance(line);
+      const voices = synth.getVoices ? synth.getVoices() : [];
+      const enVoice = voices.find((v) => /en[-_](US|GB|AU)/i.test(v.lang) && !/compact/i.test(v.name)) || voices.find((v) => /^en/i.test(v.lang));
+      if (enVoice) utter.voice = enVoice;
+      utter.rate = 1.04;
+      utter.pitch = this.radioStation % 2 === 0 ? 1.08 : 0.94;
+      utter.volume = 0.65;
+      this.djDuckTimer = Math.min(6.0, Math.max(2.6, line.length * 0.065));
+      utter.onend = () => { this.djDuckTimer = 0; };
+      utter.onerror = () => { this.djDuckTimer = 0; };
+      synth.speak(utter);
+    } catch (_) {}
+  }
+
+  setRadioStation(idx, announce = true) {
+    this.radioStation = ((idx % 7) + 7) % 7;
+    this.radioStep = 0;
+    this.radioPhrase = 0;
+    this.radioBeatTimer = 0;
+    this.djTimer = 18 + Math.random() * 10;
+    if (this.radioStation === 0) {
+      this.djDuckTimer = 0;
+      if (typeof window !== 'undefined' && window.speechSynthesis) {
+        try { window.speechSynthesis.cancel(); } catch (_) {}
+      }
+      return;
+    }
+    if (announce && !this.muted && this.started) {
+      const stationIntros = {
+        1: '101.4 Novaterra Synthwave. Original midnight grooves, commercial free.',
+        2: '94.8 Apex Beats. High tempo racing electronics across the republic.',
+        3: '88.2 Velvet Lounge. Smooth chords with DJ Maya in the studio.',
+        4: '98.6 Coastal Sunset FM. Island rhythms all the way to Coral Atoll.',
+        5: '105.5 Alpine Rock. Live driving riffs from Timberpeak Peak.',
+        6: '91.0 Novaterra News and Talk. Live traffic, weather, and city updates.',
+      };
+      this._speakDj(stationIntros[this.radioStation]);
+    }
+  }
+
+  updateRadio(dt, canPlay) {
+    if (!this.started || !this.ctx || this.muted || !canPlay || this.radioStation === 0) return;
+
+    if (this.djDuckTimer > 0) this.djDuckTimer = Math.max(0, this.djDuckTimer - dt);
+    this.djTimer -= dt;
+    if (this.djTimer <= 0) {
+      this.djTimer = this.radioStation === 6 ? 12 : 24 + Math.random() * 10;
+      const lines = [
+        'Traffic check: highways between Capital, Nurburg Apex Ring, and Emerald Port are flowing smoothly.',
+        'Need quick cash? Pick up fares in Metro Cab zero seven or deliver express courier cargo via Missions.',
+        'This is DJ Leo on Novaterra Public Radio. All tracks are one hundred percent original studio sessions!',
+        'Weather forecast across Timberpeak Alps and Sunvale Resort: bright skies and ideal driving grip.',
+        'VoltFuel stations are now open in every major mainland city across the Republic.',
+        'Heads up motorists: Nurburg Apex Ring has been expanded for longer endurance sprints!',
+      ];
+      this._speakDj(lines[this.djIdx % lines.length]);
+      this.djIdx += 1;
+    }
+
+    const stepLens = [0.22, 0.19, 0.155, 0.26, 0.20, 0.17, 0.28];
+    const stepLen = stepLens[this.radioStation] || 0.2;
+    this.radioBeatTimer += dt;
+    if (this.radioBeatTimer < stepLen) return;
+    this.radioBeatTimer -= stepLen;
+
+    const step = this.radioStep % 32;
+    if (step === 0) this.radioPhrase = (this.radioPhrase + 1) % 4;
+    this.radioStep += 1;
+
+    const duck = this.djDuckTimer > 0 ? 0.32 : 1.0;
+
+    if (this.radioStation === 1) {
+      // 101.4 Novaterra Synthwave (32-step shifting chord progressions)
+      const roots = [110, 130.8, 98, 146.8];
+      const r = roots[Math.floor(step / 8) % roots.length];
+      const melodyA = [440, 523.25, 659.25, 587.3, 440, 659.25, 784, 659.25];
+      const melodyB = [523.25, 587.3, 659.25, 784, 880, 784, 659.25, 523.25];
+      const mel = this.radioPhrase % 2 === 0 ? melodyA : melodyB;
+      if (step % 2 === 0) this._tone(r, 0.17, 'sawtooth', 0.022 * duck, r * 0.99);
+      if (step % 4 === 0) this._tone(68, 0.09, 'sine', 0.044 * duck, 32);
+      if (step % 8 === 4) this._noiseHit(0.08, 1600, 0.024 * duck);
+      if (step % 2 === 1) this._noiseHit(0.03, 5200, 0.01 * duck);
+      this._tone(mel[step % mel.length], 0.15, 'triangle', 0.018 * duck);
+    } else if (this.radioStation === 2) {
+      // 94.8 Apex Turbo Beats (Energetic Electronic Racing)
+      const bassNotes = [130.8, 130.8, 164.8, 196, 146.8, 146.8, 174.6, 220];
+      const arp = [523.2, 659.2, 784, 1046.5, 784, 659.2, 587.3, 784];
+      if (step % 4 === 0) this._tone(78, 0.09, 'sine', 0.05 * duck, 30);
+      if (step % 4 === 2) this._noiseHit(0.035, 6200, 0.016 * duck);
+      if (step % 8 === 4) this._noiseHit(0.075, 2100, 0.024 * duck);
+      this._tone(bassNotes[Math.floor(step / 4) % bassNotes.length], 0.12, 'triangle', 0.022 * duck);
+      if (step % 2 === 0 || this.radioPhrase >= 2) {
+        this._tone(arp[(step + this.radioPhrase * 2) % arp.length], 0.11, 'sine', 0.016 * duck);
+      }
+    } else if (this.radioStation === 3) {
+      // 88.2 Velvet Lounge (Smooth Rhodes Chords + Walking Bass)
+      const chords = [
+        [261.6, 329.6, 392, 493.8],
+        [220, 261.6, 329.6, 392],
+        [174.6, 220, 261.6, 349.2],
+        [196, 246.9, 293.6, 392],
+      ];
+      const ch = chords[Math.floor(step / 8) % chords.length];
+      if (step % 8 === 0) {
+        ch.forEach((f) => this._tone(f, 0.52, 'sine', 0.014 * duck));
+      }
+      if (step % 2 === 0) {
+        const walk = [1, 1.12, 1.25, 1.5][(step >> 1) % 4];
+        this._tone(ch[0] * 0.5 * walk, 0.24, 'triangle', 0.022 * duck);
+      }
+      if (step % 4 === 2) this._noiseHit(0.025, 4400, 0.008 * duck);
+    } else if (this.radioStation === 4) {
+      // 98.6 Coastal Sunset FM (Sunny Island Groove)
+      const chords = [
+        [293.6, 369.9, 440],
+        [246.9, 293.6, 369.9],
+        [220, 277.2, 329.6],
+        [196, 246.9, 293.6],
+      ];
+      const ch = chords[Math.floor(step / 8) % chords.length];
+      if (step % 4 === 2) {
+        ch.forEach((f) => this._tone(f, 0.14, 'triangle', 0.012 * duck));
+      }
+      if (step % 4 === 0) this._tone(ch[0] * 0.5, 0.2, 'sine', 0.032 * duck, ch[0] * 0.48);
+      if (step % 8 === 3 || step % 8 === 6) {
+        this._tone(ch[2] * 2, 0.18, 'sine', 0.018 * duck);
+      }
+    } else if (this.radioStation === 5) {
+      // 105.5 Alpine Indie Rock (Driving Bass & Power Riffs)
+      const riff = [164.8, 164.8, 196, 220, 146.8, 146.8, 196, 174.6];
+      const base = riff[Math.floor(step / 4) % riff.length];
+      if (step % 4 === 0) this._tone(72, 0.08, 'sine', 0.045 * duck, 34);
+      if (step % 8 === 4) this._noiseHit(0.09, 1750, 0.028 * duck);
+      this._tone(base, 0.14, 'sawtooth', 0.018 * duck, base * 0.99);
+      if (step % 2 === 0) {
+        this._tone(base * 2, 0.12, 'triangle', 0.016 * duck);
+        this._tone(base * 3, 0.12, 'triangle', 0.01 * duck);
+      }
+    } else if (this.radioStation === 6) {
+      // 91.0 Talk & Ambient News Bed
+      const pad = [220, 277.2, 329.6];
+      if (step % 16 === 0) pad.forEach((f) => this._tone(f, 0.6, 'sine', 0.009 * duck));
+      if (step % 8 === 0) this._tone(110, 0.35, 'triangle', 0.014 * duck);
+    }
+  }
+
+  _playGearShiftPop(isSupercar = false) {
+    if (this.muted || !this.started || !this.ctx) return;
+    this._tone(isSupercar ? 92 : 68, 0.075, 'triangle', isSupercar ? 0.048 : 0.026, 36);
+    if (isSupercar) this._noiseHit(0.055, 760, 0.026);
+  }
+
+  updateDriving(active, speedRatio, drifting, variant = 'sedan') {
     if (!this.started || !this.ctx || !this.engineGain) return;
     const t = this.ctx.currentTime;
     if (this.muted || !active) {
       this.engineGain.gain.setTargetAtTime(0, t, 0.08);
       this.screechGain.gain.setTargetAtTime(0, t, 0.06);
+      this.currentGear = 1;
+      this.smoothRpm = 0.22;
       return;
     }
-    const baseFreq = 46 + speedRatio * 118 + (turbo ? 34 : 0);
-    this.engineOsc1.frequency.setTargetAtTime(baseFreq, t, 0.06);
-    this.engineOsc2.frequency.setTargetAtTime(baseFreq * 1.98, t, 0.06);
-    this.engineFilter.frequency.setTargetAtTime(220 + speedRatio * 580 + (turbo ? 340 : 0), t, 0.06);
-    this.engineGain.gain.setTargetAtTime(0.04 + speedRatio * 0.045, t, 0.08);
 
-    const screechLevel = drifting && speedRatio > 0.18 ? Math.min(0.052, speedRatio * 0.062) : 0;
+    const sr = Math.max(0, Math.min(1.15, speedRatio));
+    const isF1 = variant === 'f1';
+    const isSuper = variant === 'koenigsegg' || variant === 'mclaren' || variant === 'hyper' || variant === 'cyber';
+    const isTruck = variant === 'monster' || variant === 'g6x6' || variant === 'jeep' || variant === 'raptor';
+    const isBus = variant === 'bus';
+    const isKart = variant === 'kart';
+
+    // Real 6-speed manual transmission RPM + gear ratios!
+    const gearMax = [0.19, 0.35, 0.53, 0.71, 0.87, 1.12];
+    const prevGear = this.currentGear;
+    if (this.currentGear < 6 && sr > gearMax[this.currentGear - 1]) {
+      this.currentGear += 1;
+      this.shiftCutTimer = 0.085;
+      this._playGearShiftPop(isSuper || isF1);
+    } else if (this.currentGear > 1 && sr < gearMax[this.currentGear - 2] * 0.78) {
+      this.currentGear -= 1;
+      this.shiftCutTimer = 0.05;
+    }
+    if (this.shiftCutTimer > 0) this.shiftCutTimer = Math.max(0, this.shiftCutTimer - 0.016);
+
+    const low = this.currentGear === 1 ? 0 : gearMax[this.currentGear - 2] * 0.74;
+    const high = gearMax[this.currentGear - 1];
+    const rawRpm = Math.max(0.18, Math.min(1.0, 0.2 + ((sr - low) / Math.max(0.08, high - low)) * 0.8));
+    this.smoothRpm += (rawRpm - this.smoothRpm) * (prevGear !== this.currentGear ? 0.55 : 0.22);
+
+    // Warm, non-fatiguing per-vehicle class acoustics (zero high-speed ringing whine)
+    let idleHz = 34;
+    let maxHz = 86;
+    let ratio2 = 1.5;
+    let filtMin = 135;
+    let filtSpan = 225;
+    let vol = 0.036;
+
+    if (isF1) {
+      idleHz = 50; maxHz = 122; ratio2 = 1.5; filtMin = 180; filtSpan = 290; vol = 0.038;
+    } else if (isSuper) {
+      idleHz = 40; maxHz = 104; ratio2 = 1.5; filtMin = 160; filtSpan = 260; vol = 0.04;
+    } else if (isTruck) {
+      idleHz = 26; maxHz = 66; ratio2 = 1.33; filtMin = 110; filtSpan = 175; vol = 0.044;
+    } else if (isBus) {
+      idleHz = 24; maxHz = 58; ratio2 = 1.5; filtMin = 100; filtSpan = 150; vol = 0.04;
+    } else if (isKart) {
+      idleHz = 44; maxHz = 102; ratio2 = 1.5; filtMin = 165; filtSpan = 220; vol = 0.034;
+    }
+
+    const baseFreq = idleHz + this.smoothRpm * (maxHz - idleHz);
+    const shiftDip = this.shiftCutTimer > 0 ? 0.5 : 1.0;
+    // Gentle soft-rolloff at top speed so sustained 250-300 KM/H stays pleasant
+    const topSoften = sr > 0.78 ? 1 - (sr - 0.78) * 0.52 : 1;
+
+    this.engineOsc1.frequency.setTargetAtTime(baseFreq, t, 0.05);
+    this.engineOsc2.frequency.setTargetAtTime(baseFreq * ratio2, t, 0.05);
+    this.engineSub.frequency.setTargetAtTime(Math.max(20, baseFreq * 0.5), t, 0.05);
+    this.engineFilter.frequency.setTargetAtTime(filtMin + this.smoothRpm * filtSpan, t, 0.06);
+    this.engineGain.gain.setTargetAtTime((vol + this.smoothRpm * 0.022) * shiftDip * topSoften, t, 0.06);
+
+    const screechLevel = drifting && sr > 0.18 ? Math.min(0.034, sr * 0.04) : 0;
     this.screechGain.gain.setTargetAtTime(screechLevel, t, 0.04);
   }
 
-  updateFootstep(moving, dt) {
+  updateFootstep(moving, dt, sprinting = false) {
     if (!moving || this.muted || !this.started || !this.ctx) {
-      this.stepTimer = 0.15;
+      this.stepTimer = 0.14;
       return;
     }
     this.stepTimer -= dt;
     if (this.stepTimer <= 0) {
-      this.stepTimer = 0.34;
-      this._tone(125 + Math.random() * 25, 0.045, 'triangle', 0.024, 75);
+      this.stepTimer = sprinting ? 0.23 : 0.34;
+      this._tone(120 + Math.random() * 25, 0.045, 'triangle', 0.024, 72);
     }
+  }
+
+  _noiseHit(dur, lpFreq, gainPeak) {
+    if (!this.ctx || this.muted) return;
+    try {
+      const ctx = this.ctx;
+      const t = ctx.currentTime;
+      const len = Math.max(64, Math.floor(ctx.sampleRate * dur));
+      const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+      const d = buf.getChannelData(0);
+      for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.exp(-i / (len * 0.28));
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      const filt = ctx.createBiquadFilter();
+      filt.type = 'bandpass';
+      filt.frequency.value = lpFreq;
+      filt.Q.value = 1.2;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(Math.max(0.002, gainPeak), t);
+      g.gain.exponentialRampToValueAtTime(0.0008, t + dur);
+      src.connect(filt);
+      filt.connect(g);
+      g.connect(ctx.destination);
+      src.start(t);
+    } catch (_) {}
+  }
+
+  playShot(kind = 'pistol') {
+    if (this.muted || !this.started || !this.ctx) return;
+    if (kind === 'baton') {
+      this._tone(190, 0.09, 'triangle', 0.06, 75);
+      return;
+    }
+    const pitch = kind === 'smg' ? 320 : 240;
+    this._tone(pitch, 0.09, 'sawtooth', 0.075, 58);
+    this._noiseHit(kind === 'smg' ? 0.08 : 0.12, kind === 'smg' ? 2400 : 1800, 0.085);
+  }
+
+  playGavel() {
+    if (this.muted || !this.started || !this.ctx) return;
+    this._tone(140, 0.14, 'triangle', 0.08, 60);
+    setTimeout(() => this._tone(130, 0.16, 'triangle', 0.075, 55), 180);
+  }
+
+  playJump() {
+    if (this.muted || !this.started || !this.ctx) return;
+    this._tone(180, 0.09, 'sine', 0.04, 310);
   }
 
   playHorn() {
     if (this.muted || !this.started || !this.ctx) return;
-    this._tone(340, 0.22, 'sawtooth', 0.055, 336);
-    this._tone(425, 0.22, 'sawtooth', 0.045, 420);
+    this._tone(340, 0.22, 'sawtooth', 0.052, 336);
+    this._tone(425, 0.22, 'sawtooth', 0.042, 420);
   }
 
   playCoin() {
@@ -170,33 +526,9 @@ export class SoundEngine {
   playCrash(severity = 0.6) {
     if (this.muted || !this.started || !this.ctx) return;
     const s = Math.max(0.25, Math.min(1.2, severity));
-    const ctx = this.ctx;
-    const t = ctx.currentTime;
-    // Deep chassis thud
     this._tone(95 + (1 - s) * 25, 0.22 * s + 0.08, 'sawtooth', 0.085 * s, 32);
     this._tone(165, 0.14, 'triangle', 0.055 * s, 54);
-    // Metallic sheet-metal crunch burst (filtered noise)
-    try {
-      const dur = 0.18 + s * 0.16;
-      const buf = ctx.createBuffer(1, Math.floor(ctx.sampleRate * dur), ctx.sampleRate);
-      const data = buf.getChannelData(0);
-      for (let i = 0; i < data.length; i++) {
-        data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (data.length * 0.35));
-      }
-      const src = ctx.createBufferSource();
-      src.buffer = buf;
-      const bp = ctx.createBiquadFilter();
-      bp.type = 'bandpass';
-      bp.frequency.value = 920 + s * 600;
-      bp.Q.value = 1.4;
-      const g = ctx.createGain();
-      g.gain.setValueAtTime(0.085 * s, t);
-      g.gain.exponentialRampToValueAtTime(0.001, t + dur);
-      src.connect(bp);
-      bp.connect(g);
-      g.connect(ctx.destination);
-      src.start(t);
-    } catch (_) {}
+    this._noiseHit(0.18 + s * 0.16, 920 + s * 600, 0.085 * s);
   }
 
   playScrape() {
@@ -276,11 +608,13 @@ export class SoundEngine {
       this.screechGain.gain.setTargetAtTime(0, t, 0.06);
       return;
     }
-    const base = 36 + speedRatio * 55;
+    const sr = Math.max(0, Math.min(1, speedRatio));
+    const base = 32 + sr * 40;
     this.engineOsc1.frequency.setTargetAtTime(base, t, 0.08);
     this.engineOsc2.frequency.setTargetAtTime(base * 1.5, t, 0.08);
-    this.engineFilter.frequency.setTargetAtTime(160 + speedRatio * 280, t, 0.08);
-    this.engineGain.gain.setTargetAtTime(0.035 + speedRatio * 0.038, t, 0.1);
+    this.engineSub.frequency.setTargetAtTime(Math.max(18, base * 0.5), t, 0.08);
+    this.engineFilter.frequency.setTargetAtTime(140 + sr * 180, t, 0.08);
+    this.engineGain.gain.setTargetAtTime(0.028 + sr * 0.024, t, 0.1);
     this.screechGain.gain.setTargetAtTime(0, t, 0.06);
   }
 
@@ -292,26 +626,42 @@ export class SoundEngine {
       this.screechGain.gain.setTargetAtTime(0, t, 0.06);
       return;
     }
-    const base = isJet ? (78 + speedRatio * 145) : (48 + speedRatio * 75);
+    const sr = Math.max(0, Math.min(1, speedRatio));
+    const base = isJet ? (58 + sr * 68) : (42 + sr * 46);
     this.engineOsc1.frequency.setTargetAtTime(base, t, 0.08);
-    this.engineOsc2.frequency.setTargetAtTime(base * (isJet ? 1.5 : 2.0), t, 0.08);
-    this.engineFilter.frequency.setTargetAtTime(isJet ? (400 + speedRatio * 950) : (260 + speedRatio * 420), t, 0.08);
-    this.engineGain.gain.setTargetAtTime(0.045 + speedRatio * 0.04, t, 0.1);
+    this.engineOsc2.frequency.setTargetAtTime(base * 1.5, t, 0.08);
+    this.engineSub.frequency.setTargetAtTime(Math.max(22, base * 0.5), t, 0.08);
+    this.engineFilter.frequency.setTargetAtTime(isJet ? (240 + sr * 340) : (180 + sr * 220), t, 0.08);
+    this.engineGain.gain.setTargetAtTime(0.03 + sr * 0.024, t, 0.1);
     this.screechGain.gain.setTargetAtTime(0, t, 0.06);
+  }
+
+  speakPedestrian(line, pitch = 1.0) {
+    if (this.muted || !window.speechSynthesis) return;
+    try {
+      if (window.speechSynthesis.speaking) return;
+      const u = new SpeechSynthesisUtterance(line);
+      u.lang = 'en-US';
+      u.rate = 1.02 + Math.random() * 0.1;
+      u.pitch = Math.max(0.75, Math.min(1.32, pitch));
+      u.volume = 0.65;
+      window.speechSynthesis.speak(u);
+    } catch (_) {}
   }
 
   _tone(freq, dur, type, vol, endFreq) {
     const ctx = this.ctx;
     if (!ctx) return;
+    const safeVol = Math.max(0.002, vol);
     const t = ctx.currentTime;
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.type = type;
-    osc.frequency.setValueAtTime(freq, t);
+    osc.frequency.setValueAtTime(Math.max(20, freq), t);
     if (endFreq) {
       osc.frequency.exponentialRampToValueAtTime(Math.max(20, endFreq), t + dur);
     }
-    gain.gain.setValueAtTime(vol, t);
+    gain.gain.setValueAtTime(safeVol, t);
     gain.gain.exponentialRampToValueAtTime(0.0008, t + dur);
     osc.connect(gain);
     gain.connect(ctx.destination);

@@ -2,16 +2,17 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#0b111a">
   <meta name="description" content="Novaterra 3D — 15-city open-world country, flyable aircraft, 9 vehicle classes, Nurburg Apex Ring racing, 5v5 stadium, robots, and interiors.">
   <meta property="og:title" content="Novaterra Open World 3D">
   <meta property="og:description" content="Explore 15 cities across Novaterra, drive supercars and 6x6 trucks, fly jets, race at Nurburg Ring, and play 5v5 football.">
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230b111a'/%3E%3Ccircle cx='32' cy='32' r='18' fill='%2338bdf8'/%3E%3C/svg%3E">
   <link rel="manifest" href="./manifest.json">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="./style.css?v=17">
+  <link rel="stylesheet" href="./style.css?v=19">
   <title>Novaterra Open World 3D</title>
 </head>
 <body>
@@ -38,18 +39,47 @@
           <span id="period">Day</span>
           <span id="time">09:15</span>
         </div>
+        <div id="wanted-hud" class="banner-chip wanted-chip hidden">
+          <span id="wanted-stars">★☆☆☆☆</span>
+          <span id="wanted-evade-txt">POLICE PURSUIT</span>
+          <div class="evade-track"><em id="wanted-evade-bar"></em></div>
+        </div>
+        <div id="prison-hud" class="banner-chip prison-chip hidden">
+          <span id="prison-timer">Prison Sentence: 20s</span>
+          <button type="button" id="btn-skip-prison" class="map-zoom-btn">Skip Time</button>
+        </div>
+        <div id="companion-hud" class="banner-chip companion-chip hidden">
+          <span id="companion-label">Hanging out with Maya</span>
+        </div>
+        <div id="nolt-hud" class="banner-chip nolt-chip hidden">Nolt Ride En Route</div>
         <div id="taxi-status" class="banner-chip hidden">Metro Cab: Searching passenger</div>
+        <div id="mission-hud" class="banner-chip match-chip hidden">Active Mission</div>
         <div id="race-hud" class="banner-chip race-chip hidden">Lap 1/2 · Pos 1/4 · 0.0s</div>
         <div id="kart-hud" class="banner-chip race-chip hidden">Kart Lap 1/3 · Pos 1/4 · 0.0s</div>
         <div id="match-hud" class="banner-chip match-chip hidden">Apex Arena 5v5 · Blue 0 - 0 Red (First to 3)</div>
       </div>
 
       <div class="hud-right">
-        <button type="button" id="btn-phone" class="app-btn" title="Open Pocket Phone, ChatsApp & Passport (P)">Phone (P)</button>
-        <button type="button" id="btn-inventory" class="app-btn" title="Open Pocket Inventory & Tools (I)">Bag (I)</button>
+        <button type="button" id="btn-live-map" class="app-btn" title="Open Live Interactive Map & Home Route (V / Tab)">Map (V)</button>
+        <button type="button" id="btn-phone" class="app-btn" title="Open Pocket Phone, Nolt Taxi, Radio & Passport (P)">Phone (P)</button>
+        <button type="button" id="btn-inventory" class="app-btn" title="Open Pocket Inventory, Weapons & Tools (I)">Bag (I)</button>
         <button type="button" id="btn-missions" class="app-btn" title="Open Missions & 15-City GPS (M)">Missions (M)</button>
         <button type="button" id="btn-settings" class="app-btn primary-chip" title="Open Settings & Controls Guide (Esc)">Settings</button>
       </div>
+    </div>
+
+    <!-- Floating Interactive Live Map Overlay (Works while walking or driving!) -->
+    <div id="live-map-panel" class="live-map-panel hidden">
+      <div class="live-map-head">
+        <b>Live GPS & Home Route</b>
+        <div class="live-map-btns">
+          <button type="button" id="btn-route-home" class="map-zoom-btn active">Route Home</button>
+          <button type="button" id="btn-live-map-zoom" class="map-zoom-btn">City</button>
+          <button type="button" id="btn-close-livemap" class="map-zoom-btn">Close (V)</button>
+        </div>
+      </div>
+      <canvas id="live-map-canvas" width="320" height="320"></canvas>
+      <div id="live-map-info" class="live-map-info">Home Villa: 14m SE · Novaterra Capital</div>
     </div>
 
     <!-- Right-Middle Stack: Live GPS Map (Local / 15-City Country) + Vitals Below Map -->
@@ -64,6 +94,10 @@
       </div>
 
       <section class="rail-card vitals-card">
+        <div class="stat">
+          <div class="stat-head"><span>Health</span><b id="hp-v">100</b></div>
+          <i><em id="hp-bar"></em></i>
+        </div>
         <div class="stat">
           <div class="stat-head"><span>Energy</span><b id="energy-v">92</b></div>
           <i><em id="energy"></em></i>
@@ -84,10 +118,6 @@
           <small id="speed-unit">KM/H</small>
         </div>
         <div class="mini-bars">
-          <div class="mini-row" id="nitro-row">
-            <div class="mini-label"><span>Nitro</span><span id="nitro-pct">100%</span></div>
-            <i><em id="nitro-bar" class="bar-cyan"></em></i>
-          </div>
           <div class="mini-row hidden" id="alt-row">
             <div class="mini-label"><span>Altitude</span><span id="alt-val">0m</span></div>
             <i><em id="alt-bar" class="bar-cyan"></em></i>
@@ -97,8 +127,12 @@
             <i><em id="fuel-bar" class="bar-green"></em></i>
           </div>
           <div class="mini-row">
-            <div class="mini-label"><span>Health</span><span id="car-hp-pct">100%</span></div>
+            <div class="mini-label"><span>Vehicle</span><span id="car-hp-pct">100%</span></div>
             <i><em id="car-hp-bar" class="bar-amber"></em></i>
+          </div>
+          <div id="car-radio-bar" class="car-radio-bar">
+            <button type="button" id="btn-car-radio" class="map-zoom-btn">FM (Y)</button>
+            <span id="car-radio-name">Radio Off</span>
           </div>
         </div>
       </div>
@@ -148,33 +182,52 @@
       </div>
     </div>
 
-    <!-- Citizen & Robot Social Interaction Dock -->
+    <!-- Novaterra Armory / Gun Shop Dock -->
+    <div id="gunshop-panel" class="modal-dock hidden">
+      <div class="modal-head">
+        <b>Novaterra Armory · Weapons & Defense</b>
+        <button type="button" id="btn-close-gunshop" class="close-mini">Close</button>
+      </div>
+      <div class="modal-actions">
+        <button type="button" class="choice-btn" data-gun="pistol">Tactical 9mm Pistol · $85 (+18 Ammo)</button>
+        <button type="button" class="choice-btn" data-gun="smg">Rapid Compact SMG · $165 (+36 Ammo)</button>
+        <button type="button" class="choice-btn" data-gun="ammo">Ammo Box (40 Rounds) · $35</button>
+        <button type="button" class="choice-btn" data-gun="armor">Tactical Vest · $55 (Health +50)</button>
+      </div>
+    </div>
+
+    <!-- Citizen & Robot Social Interaction Dock (Friend & Girlfriend Hangout System) -->
     <div id="npc-panel" class="modal-dock hidden">
       <div class="modal-head">
         <b id="npc-title">Citizen</b>
+        <span id="npc-rel">Acquaintance (0/100)</span>
         <button type="button" id="btn-close-npc" class="close-mini">Close</button>
       </div>
       <p id="npc-quote" class="npc-quote">Hello! Lovely day in Novaterra.</p>
       <div class="modal-actions">
-        <button type="button" class="choice-btn" data-social="chat">Friendly Chat (Mood +15)</button>
-        <button type="button" class="choice-btn" data-social="gig">Offer Quick Help (+$20)</button>
-        <button type="button" class="choice-btn" data-social="tip">Ask Local Directions (Mood +8)</button>
+        <button type="button" class="choice-btn" data-social="chat">Friendly Chat (+25 Bond, Mood +15)</button>
+        <button type="button" class="choice-btn" data-social="gig">Offer Quick Help (+$20, +25 Bond)</button>
+        <button type="button" class="choice-btn" data-social="friend">Become Close Friends (+30 Bond)</button>
+        <button type="button" class="choice-btn" id="btn-npc-hangout" data-social="hangout">Ask Out / Hang Out Together</button>
+        <button type="button" class="choice-btn hidden" id="btn-npc-dismiss" data-social="dismiss">End Hang Out</button>
       </div>
     </div>
 
-    <!-- Pocket Smartphone: ChatsApp + Republic Passport Modal (Shortcut: P) -->
+    <!-- Pocket Smartphone: ChatsApp + Nolt Taxi + FM Radio + Passport (Shortcut: P) -->
     <div id="phone-modal" class="app-modal hidden" role="dialog" aria-label="Smartphone">
       <div class="modal-card phone-card">
         <div class="modal-title-row">
           <div>
-            <h2>Novaterra Phone · ChatsApp & ID</h2>
-            <p id="phone-sub">Instant friend messaging & official Republic Passport</p>
+            <h2>Novaterra Phone · ChatsApp, Nolt & FM</h2>
+            <p id="phone-sub">Messaging, Nolt ride-hailing, FM Radio & official Republic Passport</p>
           </div>
           <button type="button" id="btn-close-phone" class="close-mini">Close (P)</button>
         </div>
 
         <div class="phone-tabs">
           <button type="button" class="seg-btn active" data-phone-tab="chatsapp">ChatsApp</button>
+          <button type="button" class="seg-btn" data-phone-tab="nolt">Nolt Taxi</button>
+          <button type="button" class="seg-btn" data-phone-tab="radio">FM Radio</button>
           <button type="button" class="seg-btn" data-phone-tab="passport">Passport ID</button>
         </div>
 
@@ -188,13 +241,44 @@
             <div id="chat-messages" class="chat-thread"></div>
             <div class="chat-quick-row">
               <button type="button" class="quick-chip" data-quick="Hey! Where are you right now?">Where are you?</button>
-              <button type="button" class="quick-chip" data-quick="Want to race Go-Karts at Apex Arena?">Go-Kart Race?</button>
-              <button type="button" class="quick-chip" data-quick="Let's sail to Palm Breeze Island!">Sail Islands?</button>
+              <button type="button" class="quick-chip" data-quick="Want to hang out and cruise around the city?">Hang out?</button>
+              <button type="button" class="quick-chip" data-quick="Let's race Go-Karts at Apex Arena!">Go-Kart Race?</button>
             </div>
             <form id="chat-form" class="chat-input-row">
               <input id="chat-input" type="text" maxlength="140" placeholder="Message on ChatsApp..." autocomplete="off">
               <button type="submit" class="app-btn small-btn">Send</button>
             </form>
+          </div>
+        </div>
+
+        <div id="phone-tab-nolt" class="nolt-wrap hidden">
+          <div class="nolt-banner">
+            <div>
+              <small>NOLT RIDE-HAILING SERVICE</small>
+              <h3>Order a Nolt Chauffeur Anywhere</h3>
+              <p id="nolt-status-line">Ready to dispatch closest Nolt Sedan ($15 per ride).</p>
+            </div>
+            <button type="button" id="btn-nolt-cancel" class="close-mini hidden">Cancel Ride</button>
+          </div>
+          <div id="nolt-dest-grid" class="city-grid"></div>
+        </div>
+
+        <div id="phone-tab-radio" class="radio-wrap hidden">
+          <div class="nolt-banner">
+            <div>
+              <small>NOVATERRA DIGITAL FM</small>
+              <h3 id="radio-now-playing">Radio Off</h3>
+              <p>Listen while walking on headphones or cruising in your car (Press Y anytime)</p>
+            </div>
+          </div>
+          <div class="modal-actions">
+            <button type="button" class="choice-btn" data-radio="0"><b>Radio Off</b><br><span>Silence FM tuner</span></button>
+            <button type="button" class="choice-btn" data-radio="1"><b>101.4 Novaterra Synth</b><br><span>Original midnight synthwave groove</span></button>
+            <button type="button" class="choice-btn" data-radio="2"><b>94.8 Apex Beats</b><br><span>Copyright-free circuit house beats</span></button>
+            <button type="button" class="choice-btn" data-radio="3"><b>88.2 Velvet Lounge</b><br><span>Smooth chords + Live DJ Maya</span></button>
+            <button type="button" class="choice-btn" data-radio="4"><b>98.6 Coastal Sunset</b><br><span>Island grooves & chill horizons</span></button>
+            <button type="button" class="choice-btn" data-radio="5"><b>105.5 Alpine Rock</b><br><span>Live indie driving riffs</span></button>
+            <button type="button" class="choice-btn" data-radio="6"><b>91.0 News & Talk FM</b><br><span>Spoken DJ traffic & city bulletins</span></button>
           </div>
         </div>
 
@@ -213,24 +297,50 @@
               <div><small>Border Status</small><b>Clearance Approved</b></div>
               <div><small>Building Permit</small><b id="pass-permit">Not Issued</b></div>
               <div><small>Virtual Airlines</small><b id="pass-tickets">0 Econ · 0 VIP</b></div>
-              <div><small>Residence</small><b>Novaterra Capital</b></div>
+              <div><small>Close Friends / Partner</small><b id="pass-social">0 Friends</b></div>
+              <div><small>Prison Record</small><b id="pass-prison">Clean Record</b></div>
             </div>
           </div>
         </div>
       </div>
     </div>
 
-    <!-- Pocket Inventory & Tools Modal (Shortcut: I) -->
+    <!-- Pocket Inventory, Weapons & Tools Modal (Shortcut: I) -->
     <div id="inventory-modal" class="app-modal hidden" role="dialog" aria-label="Pocket Inventory">
       <div class="modal-card">
         <div class="modal-title-row">
           <div>
-            <h2>Pocket Backpack & Tools</h2>
-            <p>Select or use tools, travel tickets, documents, fish, and building materials (Zero weapons)</p>
+            <h2>Pocket Backpack, Tools & Gear</h2>
+            <p>Select or equip weapons, tools, permits, travel tickets, fish, and building materials</p>
           </div>
           <button type="button" id="btn-close-inventory" class="close-mini">Close (I)</button>
         </div>
         <div id="inv-grid" class="inv-grid"></div>
+      </div>
+    </div>
+
+    <!-- Official Municipal Court Verdict Paper Modal -->
+    <div id="court-modal" class="app-modal hidden" role="dialog" aria-label="Court Verdict">
+      <div class="court-paper">
+        <div class="court-seal-bar">
+          <span>REPUBLIC OF NOVATERRA · JUDICIAL BRANCH</span>
+          <strong id="court-case">CASE #NV-2041</strong>
+        </div>
+        <h2>OFFICIAL MUNICIPAL COURT VERDICT</h2>
+        <p class="court-sub">Summary Arrest & Sentencing Warrant — Republic Penal Code</p>
+        <div class="court-details">
+          <div><span>Defendant:</span><b id="court-defendant">Citizen NVR-88421</b></div>
+          <div><span>Charges:</span><b id="court-charges">Reckless Vehicular Assault</b></div>
+          <div><span>Wanted Level:</span><b id="court-stars">★★★★★</b></div>
+          <div><span>Court Fine:</span><b id="court-fine">$120</b></div>
+          <div><span>Prison Sentence:</span><b id="court-sentence">20 seconds</b></div>
+        </div>
+        <p id="court-note" class="court-note">The Court orders immediate custody at Novaterra State Prison. Bail skip is available upon statutory settlement.</p>
+        <div class="court-stamp">GUILTY · ORDERED</div>
+        <div class="court-actions">
+          <button type="button" id="btn-court-serve" class="app-btn">Serve Sentence in Prison</button>
+          <button type="button" id="btn-court-skip" class="main-btn">Skip Sentence & Pay Bail</button>
+        </div>
       </div>
     </div>
 
@@ -295,7 +405,7 @@
       <div class="modal-card">
         <div class="modal-title-row">
           <div>
-            <h2>Missions & 15-City GPS</h2>
+            <h2>Missions & 20-City GPS</h2>
             <p id="active-quest-line">Story: Meet a citizen or service robot</p>
           </div>
           <button type="button" id="btn-close-missions" class="close-mini">Close (M)</button>
@@ -303,10 +413,52 @@
         <div class="mission-grid">
           <div class="mission-item">
             <div>
+              <b>Metro Cab Taxi Career</b>
+              <span>Pick up & drop off city passengers in Metro Cab #07 (+$60–240 per fare).</span>
+            </div>
+            <button type="button" class="app-btn small-btn" data-mission-go="taxi">Start Taxi Shift</button>
+          </div>
+          <div class="mission-item">
+            <div>
+              <b>Express Courier Delivery</b>
+              <span>Pickup priority parcel and race across districts before time runs out (+$140).</span>
+            </div>
+            <button type="button" class="app-btn small-btn" data-mission-go="courier">Start Courier</button>
+          </div>
+          <div class="mission-item">
+            <div>
+              <b>Timberpeak Alpine Summit</b>
+              <span>Drive uphill to the 18m Timberpeak Alpine Lodge lookout (+$160).</span>
+            </div>
+            <button type="button" class="app-btn small-btn" data-mission-go="mountain">Start Climb</button>
+          </div>
+          <div class="mission-item">
+            <div>
+              <b>Coastal Sea Rescue</b>
+              <span>Sail into Novaterra Bay to rescue a stranded boater (+$190).</span>
+            </div>
+            <button type="button" class="app-btn small-btn" data-mission-go="rescue">Start Rescue</button>
+          </div>
+          <div class="mission-item">
+            <div>
+              <b>Nurburg Apex Ring GP</b>
+              <span>Expanded 2-Lap Formula 1 / Supercar race against 3 AI rivals (+$220 1st Place).</span>
+            </div>
+            <button type="button" class="app-btn small-btn" data-mission-go="race">Go to Grid</button>
+          </div>
+          <div class="mission-item">
+            <div>
               <b>Apex Go-Karting Arena</b>
               <span>3-Lap Kart Circuit against 3 rivals (+$180 1st Place).</span>
             </div>
             <button type="button" class="app-btn small-btn" data-mission-go="kart">Go to Karts</button>
+          </div>
+          <div class="mission-item">
+            <div>
+              <b>Apex Arena 5v5 Football</b>
+              <span>Join the 5v5 match in Apex Sports City. First team to 3 goals wins (+$150).</span>
+            </div>
+            <button type="button" class="app-btn small-btn" data-mission-go="stadium">Go to Pitch</button>
           </div>
           <div class="mission-item">
             <div>
@@ -336,31 +488,10 @@
             </div>
             <button type="button" class="app-btn small-btn" data-mission-go="airport">Fly Here</button>
           </div>
-          <div class="mission-item">
-            <div>
-              <b>Nurburg Apex Ring GP</b>
-              <span>2-Lap Formula 1 / Supercar race against 3 AI rivals (+$220 1st Place).</span>
-            </div>
-            <button type="button" class="app-btn small-btn" data-mission-go="race">Go to Grid</button>
-          </div>
-          <div class="mission-item">
-            <div>
-              <b>Apex Arena 5v5 Football</b>
-              <span>Join the 5v5 match in Apex Sports City. First team to 3 goals wins (+$150).</span>
-            </div>
-            <button type="button" class="app-btn small-btn" data-mission-go="stadium">Go to Pitch</button>
-          </div>
-          <div class="mission-item">
-            <div>
-              <b>Metro Cab Dispatch</b>
-              <span>Drive Metro Cab #07, pick up & drop off passengers (+$50–250).</span>
-            </div>
-            <button type="button" class="app-btn small-btn" data-mission-go="taxi">Track Cab</button>
-          </div>
         </div>
 
         <div class="settings-section">
-          <h3>Country Cities GPS Directory (15 Cities)</h3>
+          <h3>Country Cities GPS Directory (20 Cities)</h3>
           <div id="city-directory" class="city-grid"></div>
         </div>
       </div>
@@ -397,9 +528,9 @@
           <div class="settings-row">
             <span>Render Distance (Zone Culling)</span>
             <div class="seg-group">
-              <button type="button" class="seg-btn" data-render="155">Compact</button>
-              <button type="button" class="seg-btn" data-render="240">Wide</button>
-              <button type="button" class="seg-btn" data-render="380">Ultra</button>
+              <button type="button" class="seg-btn" data-render="120">Compact</button>
+              <button type="button" class="seg-btn" data-render="165">Balanced</button>
+              <button type="button" class="seg-btn" data-render="220">Wide</button>
             </div>
           </div>
           <div class="settings-row">
@@ -416,13 +547,13 @@
         <div class="settings-section">
           <h3>Controls Guide</h3>
           <div class="guide-grid">
-            <div><b>WASD / Arrows / Joystick</b><span>Walk, Run, Cycle, Sail Ship, Steer Car, or Bank Jet</span></div>
-            <div><b>E / F</b><span>Enter Buildings (Auto 1st-Person), Ride Bike/Ship/Elevator, Fish, Gather, Permits</span></div>
-            <div><b>P / I</b><span>Open Pocket Phone (ChatsApp & Passport) · Open Inventory Backpack</span></div>
-            <div><b>R or Left Shift</b><span>Toggle Sprint · Roadside Repair Totaled Car (R) · Nitro (Shift)</span></div>
-            <div><b>Space</b><span>Drift ONLY (Car/Kart) · Shoot Ball (Football) · Climb (Plane)</span></div>
-            <div><b>Q / Z (Airplane)</b><span>Ascend / Descend Altitude (E in Air: Parachute)</span></div>
-            <div><b>M / G</b><span>Missions & 15-City GPS · Switch Map Zoom (Local/Country)</span></div>
+            <div><b>WASD / Arrows / Joystick</b><span>Walk, Cycle, Sail Ship, Steer Car, or Bank Jet</span></div>
+            <div><b>Shift (Hold) / Space</b><span>Sprint (Hold Shift on Foot) · Jump (Space) · Drift Car (Space)</span></div>
+            <div><b>E / F</b><span>Enter Buildings, Ride Cars/Helis/Planes · Present ID at Border (F)</span></div>
+            <div><b>P / I / L</b><span>Phone (ChatsApp, Nolt, Radio, Passport) · Pocket Bag · Car Lights (L)</span></div>
+            <div><b>X / Click / R</b><span>Fire Equipped Weapon · Repair Totaled Car (R inside/near Car)</span></div>
+            <div><b>V or Tab / Y</b><span>Toggle Floating Live Map + Home Route · Cycle FM Radio Station</span></div>
+            <div><b>M / G / Q / Z</b><span>Missions & 20 Cities · Minimap Zoom · Plane / Heli Ascend & Descend</span></div>
             <div><b>H / C / T</b><span>Horn / Bike Bell / Hide HUD · Camera View · Time +4h</span></div>
           </div>
         </div>
@@ -438,12 +569,16 @@
 
       <div class="action-cluster">
         <button type="button" id="equipped-chip" class="sub-btn" title="Open Pocket Bag (I)">Tool: None</button>
-        <button type="button" id="btn-sprint" class="sub-btn">Sprint: Off (R)</button>
+        <div id="foot-btns" class="car-btns">
+          <button type="button" id="btn-fire" class="sub-btn fire-btn hidden">Fire (X)</button>
+          <button type="button" id="btn-jump" class="sub-btn">Jump (Space)</button>
+        </div>
         <div id="car-btns" class="car-btns hidden">
+          <button type="button" id="btn-lights" class="sub-btn">Lights (L)</button>
           <button type="button" id="btn-horn" class="sub-btn">Horn (H)</button>
           <button type="button" id="btn-drift" class="sub-btn">Drift (Space)</button>
-          <button type="button" id="btn-nitro" class="sub-btn nitro-btn">Nitro (Shift)</button>
         </div>
+        <button type="button" id="btn-present-id" class="sub-btn nitro-btn hidden">Present ID (F)</button>
         <div id="bike-btns" class="car-btns hidden">
           <button type="button" id="btn-bell" class="sub-btn">Ring Bell (H)</button>
         </div>
@@ -464,6 +599,6 @@
   <button type="button" id="hud-restore" class="hud-restore hidden">Show HUD (H)</button>
 
   <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/0.147.0/three.min.js"></script>
-  <script type="module" src="./game.js?v=17"></script>
+  <script type="module" src="./game.js?v=20"></script>
 </body>
 </html>

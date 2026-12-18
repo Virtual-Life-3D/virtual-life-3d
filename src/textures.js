@@ -1,11 +1,11 @@
-// Realistic procedural PBR surface & bump textures for Three.js (zero external 404 assets)
+// Realistic procedural PBR surface, normal, roughness & billboard textures for Three.js (zero external 404 assets)
 export function createTextures(T, renderer) {
   const maxAniso = renderer?.capabilities?.getMaxAnisotropy?.() || 4;
 
-  function makeCanvas(size = 256) {
+  function makeCanvas(size = 256, height = size) {
     const c = document.createElement('canvas');
     c.width = size;
-    c.height = size;
+    c.height = height;
     return [c, c.getContext('2d')];
   }
 
@@ -28,6 +28,55 @@ export function createTextures(T, renderer) {
     return tex;
   }
 
+  // Sobel-style height-to-tangent-space normal map generator from any procedural albedo canvas
+  function makeNormalFromCanvas(srcCanvas, repeatX = 1, repeatY = 1, strength = 2.2) {
+    const w = srcCanvas.width;
+    const h = srcCanvas.height;
+    const srcCtx = srcCanvas.getContext('2d');
+    const src = srcCtx.getImageData(0, 0, w, h).data;
+    const [nc, nctx] = makeCanvas(w, h);
+    const out = nctx.createImageData(w, h);
+    const dst = out.data;
+
+    const lum = (x, y) => {
+      const wx = ((x % w) + w) % w;
+      const wy = ((y % h) + h) % h;
+      const idx = (wy * w + wx) * 4;
+      return (src[idx] * 0.3 + src[idx + 1] * 0.59 + src[idx + 2] * 0.11) / 255;
+    };
+
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const tl = lum(x - 1, y - 1);
+        const t = lum(x, y - 1);
+        const tr = lum(x + 1, y - 1);
+        const l = lum(x - 1, y);
+        const r = lum(x + 1, y);
+        const bl = lum(x - 1, y + 1);
+        const b = lum(x, y + 1);
+        const br = lum(x + 1, y + 1);
+
+        const dX = (tr + 2 * r + br) - (tl + 2 * l + bl);
+        const dY = (bl + 2 * b + br) - (tl + 2 * t + tr);
+        let nx = -dX * strength;
+        let ny = -dY * strength;
+        let nz = 1.0;
+        const inv = 1 / Math.hypot(nx, ny, nz);
+        nx *= inv;
+        ny *= inv;
+        nz *= inv;
+
+        const idx = (y * w + x) * 4;
+        dst[idx] = Math.round((nx * 0.5 + 0.5) * 255);
+        dst[idx + 1] = Math.round((ny * 0.5 + 0.5) * 255);
+        dst[idx + 2] = Math.round((nz * 0.5 + 0.5) * 255);
+        dst[idx + 3] = 255;
+      }
+    }
+    nctx.putImageData(out, 0, 0);
+    return finishTex(nc, repeatX, repeatY, false);
+  }
+
   function seeded(n) {
     let s = n % 2147483647;
     if (s <= 0) s += 2147483646;
@@ -37,8 +86,8 @@ export function createTextures(T, renderer) {
     };
   }
 
-  // 1. Natural Organic Grass Turf (smooth multi-tone meadow blades, no blocky pixels)
-  const grass = (() => {
+  // 1. Natural Organic Grass Turf
+  const [grassC, grass] = (() => {
     const [c, ctx] = makeCanvas(256);
     const rng = seeded(101);
     const grad = ctx.createLinearGradient(0, 0, 256, 256);
@@ -61,7 +110,6 @@ export function createTextures(T, renderer) {
       ctx.fill();
     }
 
-    // Fine directional grass blades
     ctx.lineWidth = 1.1;
     for (let i = 0; i < 1600; i++) {
       const x = rng() * 256;
@@ -79,17 +127,16 @@ export function createTextures(T, renderer) {
       ctx.lineTo(x + lean, y - len);
       ctx.stroke();
     }
-    return finishTex(c, 320, 320, true);
+    return [c, finishTex(c, 320, 320, true)];
   })();
 
-  // 2. Realistic Aggregate Asphalt Road
-  const asphalt = (() => {
+  // 2. Realistic Aggregate Asphalt Road + Micro-Normal & Tire-Track Roughness
+  const [asphaltC, asphalt] = (() => {
     const [c, ctx] = makeCanvas(256);
     const rng = seeded(202);
     ctx.fillStyle = '#2d3238';
     ctx.fillRect(0, 0, 256, 256);
 
-    // Subtle tire wear tracks along Y
     const wearL = ctx.createLinearGradient(56, 0, 106, 0);
     wearL.addColorStop(0, 'rgba(30,34,38,0)');
     wearL.addColorStop(0.5, 'rgba(22,25,29,0.34)');
@@ -111,11 +158,12 @@ export function createTextures(T, renderer) {
       ctx.fillStyle = `rgba(${v},${v + 2},${v + 5},0.55)`;
       ctx.fillRect(x, y, 1.6, 1.6);
     }
-    return finishTex(c, 4, 32, true);
+    return [c, finishTex(c, 4, 32, true)];
   })();
+  const asphaltNormal = makeNormalFromCanvas(asphaltC, 4, 32, 1.35);
 
-  // 3. Architectural Travertine / Sidewalk Pavers
-  const cobble = (() => {
+  // 3. Architectural Travertine / Sidewalk Pavers + Normal
+  const [cobbleC, cobble] = (() => {
     const [c, ctx] = makeCanvas(256);
     const rng = seeded(303);
     ctx.fillStyle = '#9aa0a6';
@@ -140,11 +188,12 @@ export function createTextures(T, renderer) {
       ctx.fillStyle = rng() > 0.5 ? 'rgba(255,255,255,0.08)' : 'rgba(40,48,56,0.08)';
       ctx.fillRect(rng() * 256, rng() * 256, 2, 2);
     }
-    return finishTex(c, 10, 10, true);
+    return [c, finishTex(c, 10, 10, true)];
   })();
+  const cobbleNormal = makeNormalFromCanvas(cobbleC, 10, 10, 1.8);
 
-  // 4. Realistic Architectural Clay Brick
-  const brick = (() => {
+  // 4. Realistic Architectural Clay Brick + Normal
+  const [brickC, brick] = (() => {
     const [c, ctx] = makeCanvas(256);
     const rng = seeded(404);
     ctx.fillStyle = '#cfc7bc';
@@ -165,11 +214,12 @@ export function createTextures(T, renderer) {
         ctx.fillRect(x + off + 1.5, y + 1.5, bw - 3, bh - 3);
       }
     }
-    return finishTex(c, 2, 2, true);
+    return [c, finishTex(c, 2, 2, true)];
   })();
+  const brickNormal = makeNormalFromCanvas(brickC, 2, 2, 2.0);
 
-  // 5. Realistic Natural Wood Planks with Organic Grain
-  const woodPlanks = (() => {
+  // 5. Realistic Natural Wood Planks with Organic Grain + Normal
+  const [woodC, woodPlanks] = (() => {
     const [c, ctx] = makeCanvas(256);
     const rng = seeded(505);
     ctx.fillStyle = '#7c5335';
@@ -196,11 +246,12 @@ export function createTextures(T, renderer) {
         ctx.stroke();
       }
     }
-    return finishTex(c, 3, 3, true);
+    return [c, finishTex(c, 3, 3, true)];
   })();
+  const woodNormal = makeNormalFromCanvas(woodC, 3, 3, 1.6);
 
-  // 6. Architectural Slate / Ceramic Roof Shingles
-  const roof = (() => {
+  // 6. Architectural Slate / Ceramic Roof Shingles + Normal
+  const [roofC, roof] = (() => {
     const [c, ctx] = makeCanvas(256);
     const rng = seeded(606);
     ctx.fillStyle = '#523430';
@@ -218,8 +269,9 @@ export function createTextures(T, renderer) {
         ctx.fillRect(x + off, y + 22, 32, 2);
       }
     }
-    return finishTex(c, 2, 2, true);
+    return [c, finishTex(c, 2, 2, true)];
   })();
+  const roofNormal = makeNormalFromCanvas(roofC, 2, 2, 2.1);
 
   // 7. Interior Marble Floor Tile
   const marbleTile = (() => {
@@ -244,7 +296,7 @@ export function createTextures(T, renderer) {
     return finishTex(c, 5, 5, true);
   })();
 
-  // 8. Natural Botanical Foliage Canopy (smooth dappled leaves, zero Minecraft pixels!)
+  // 8. Natural Botanical Foliage Canopy
   const leaves = (() => {
     const [c, ctx] = makeCanvas(256);
     const rng = seeded(808);
@@ -273,8 +325,8 @@ export function createTextures(T, renderer) {
     return finishTex(c, 1.5, 1.5, true);
   })();
 
-  // 9. Realistic Organic Tree Bark with Fissures
-  const bark = (() => {
+  // 9. Realistic Organic Tree Bark with Fissures + Normal
+  const [barkC, bark] = (() => {
     const [c, ctx] = makeCanvas(256);
     const rng = seeded(909);
     const grad = ctx.createLinearGradient(0, 0, 256, 0);
@@ -294,11 +346,12 @@ export function createTextures(T, renderer) {
       ctx.quadraticCurveTo(x + (rng() - 0.5) * 6, y + h * 0.5, x + (rng() - 0.5) * 4, y + h);
       ctx.stroke();
     }
-    return finishTex(c, 1, 2, true);
+    return [c, finishTex(c, 1, 2, true)];
   })();
+  const barkNormal = makeNormalFromCanvas(barkC, 1, 2, 1.7);
 
   // 10. Architectural Stucco Plaster
-  const plaster = (() => {
+  const [plasterC, plaster] = (() => {
     const [c, ctx] = makeCanvas(256);
     const rng = seeded(1010);
     ctx.fillStyle = '#ece5d8';
@@ -312,8 +365,9 @@ export function createTextures(T, renderer) {
       ctx.arc(x, y, s, 0, Math.PI * 2);
       ctx.fill();
     }
-    return finishTex(c, 2, 2, true);
+    return [c, finishTex(c, 2, 2, true)];
   })();
+  const plasterNormal = makeNormalFromCanvas(plasterC, 2, 2, 0.9);
 
   // 11. Race Track Asphalt + Red/White FIA Kerbs
   const raceTrack = (() => {
@@ -393,8 +447,8 @@ export function createTextures(T, renderer) {
     return finishTex(c, 1, 14, true);
   })();
 
-  // 15. Ocean Ripple Bump Map (Linear Data Map for realistic water surface shimmer)
-  const waterBump = (() => {
+  // 15. Ocean Ripple Normal & Bump Map (Linear Data Map for realistic water surface shimmer)
+  const [waterC, waterBump] = (() => {
     const [c, ctx] = makeCanvas(256);
     const rng = seeded(1515);
     ctx.fillStyle = '#808080';
@@ -417,10 +471,11 @@ export function createTextures(T, renderer) {
       ctx.fill();
       ctx.restore();
     }
-    return finishTex(c, 28, 28, false);
+    return [c, finishTex(c, 28, 28, false)];
   })();
+  const waterNormal = makeNormalFromCanvas(waterC, 28, 28, 2.0);
 
-  // 16. Soft Radial Light Halo Texture (GTA Headlight, Taillight & Streetlamp Bloom)
+  // 16. Soft Radial Light Halo Texture
   const glowTex = (() => {
     const [c, ctx] = makeCanvas(128);
     const g = ctx.createRadialGradient(64, 64, 2, 64, 64, 62);
@@ -433,74 +488,91 @@ export function createTextures(T, renderer) {
     return finishTex(c, 1, 1, true);
   })();
 
-  // 17. Procedural Sky & Horizon PMREM Environment Map (GTA-style Metallic/Clearcoat Car Reflections)
+  // 17. Procedural Highway Advertising Billboards (Nolt, Virtual Airlines, VoltFuel, Apex GP)
+  function makeBillboardTex(bg1, bg2, accent, title, sub) {
+    const [c, ctx] = makeCanvas(512, 256);
+    const g = ctx.createLinearGradient(0, 0, 512, 256);
+    g.addColorStop(0, bg1);
+    g.addColorStop(1, bg2);
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 512, 256);
+    ctx.fillStyle = accent;
+    ctx.fillRect(0, 0, 512, 18);
+    ctx.fillRect(0, 238, 512, 18);
+    ctx.fillStyle = 'rgba(255,255,255,0.08)';
+    ctx.beginPath();
+    ctx.arc(430, 128, 110, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 48px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(title, 256, 122);
+    ctx.fillStyle = accent;
+    ctx.font = '600 24px sans-serif';
+    ctx.fillText(sub, 256, 174);
+    return finishTex(c, 1, 1, true);
+  }
+  const billboards = [
+    makeBillboardTex('#064e3b', '#0f172a', '#34d399', 'NOLT TAXI', 'HAIL ANYWHERE · ZERO WAIT'),
+    makeBillboardTex('#0c4a6e', '#0f172a', '#38bdf8', 'VIRTUAL AIRLINES', '15 CITIES · ECONOMY & VIP'),
+    makeBillboardTex('#14532d', '#111827', '#22c55e', 'VOLTFUEL 24/7', 'HIGH-SPEED INTERSTATE CHARGE'),
+    makeBillboardTex('#7f1d1d', '#0f172a', '#f87171', 'NURBURG APEX GP', 'FORMULA & HYPERCAR CIRCUIT'),
+  ];
+
+  // 18. Procedural Sky & Horizon PMREM Environment Map + Clean Geometry/Material Disposal
   let envMap = null;
-  if (T.PMREMGenerator) {
+  if (T.PMREMGenerator && renderer) {
     const pmrem = new T.PMREMGenerator(renderer);
     const envScene = new T.Scene();
     envScene.background = new T.Color(0x6daed8);
+    const tempNodes = [];
 
-    const zenithPanel = new T.Mesh(
-      new T.PlaneGeometry(54, 54),
-      new T.MeshBasicMaterial({ color: 0xfff8ea, side: T.DoubleSide })
-    );
-    zenithPanel.position.set(0, 18, 0);
-    zenithPanel.rotation.x = Math.PI / 2;
-    envScene.add(zenithPanel);
+    const addPanel = (geo, mat, pos, rotX = 0, lookZero = false) => {
+      const m = new T.Mesh(geo, mat);
+      m.position.set(pos[0], pos[1], pos[2]);
+      if (rotX) m.rotation.x = rotX;
+      if (lookZero) m.lookAt(0, 0, 0);
+      envScene.add(m);
+      tempNodes.push(geo, mat);
+    };
 
-    // Horizon warm sun bounce strip for sleek side-door reflections on clearcoat cars
-    const horizonRing = new T.Mesh(
-      new T.CylinderGeometry(24, 24, 9, 16, 1, true),
-      new T.MeshBasicMaterial({ color: 0xdbeafe, side: T.BackSide })
-    );
-    horizonRing.position.set(0, 2, 0);
-    envScene.add(horizonRing);
-
-    const groundPanel = new T.Mesh(
-      new T.PlaneGeometry(54, 54),
-      new T.MeshBasicMaterial({ color: 0x2f3a36, side: T.DoubleSide })
-    );
-    groundPanel.position.set(0, -10, 0);
-    groundPanel.rotation.x = Math.PI / 2;
-    envScene.add(groundPanel);
-
-    const warmSunPanel = new T.Mesh(
-      new T.PlaneGeometry(22, 14),
-      new T.MeshBasicMaterial({ color: 0xffdfab, side: T.DoubleSide })
-    );
-    warmSunPanel.position.set(-18, 9, 14);
-    warmSunPanel.lookAt(0, 0, 0);
-    envScene.add(warmSunPanel);
-
-    const coolSkyPanel = new T.Mesh(
-      new T.PlaneGeometry(24, 14),
-      new T.MeshBasicMaterial({ color: 0x7ec4f2, side: T.DoubleSide })
-    );
-    coolSkyPanel.position.set(18, 10, -14);
-    coolSkyPanel.lookAt(0, 0, 0);
-    envScene.add(coolSkyPanel);
+    addPanel(new T.PlaneGeometry(56, 56), new T.MeshBasicMaterial({ color: 0xfff9ee, side: T.DoubleSide }), [0, 18, 0], Math.PI / 2);
+    addPanel(new T.CylinderGeometry(24, 24, 9, 16, 1, true), new T.MeshBasicMaterial({ color: 0xdbeafe, side: T.BackSide }), [0, 2, 0]);
+    addPanel(new T.PlaneGeometry(56, 56), new T.MeshBasicMaterial({ color: 0x2b3632, side: T.DoubleSide }), [0, -10, 0], Math.PI / 2);
+    addPanel(new T.PlaneGeometry(22, 14), new T.MeshBasicMaterial({ color: 0xffdfab, side: T.DoubleSide }), [-18, 9, 14], 0, true);
+    addPanel(new T.PlaneGeometry(24, 14), new T.MeshBasicMaterial({ color: 0x7ec4f2, side: T.DoubleSide }), [18, 10, -14], 0, true);
 
     envMap = pmrem.fromScene(envScene, 0.04).texture;
+    for (const d of tempNodes) d.dispose();
     pmrem.dispose();
   }
 
   return {
     grass,
     asphalt,
+    asphaltNormal,
     cobble,
+    cobbleNormal,
     brick,
+    brickNormal,
     woodPlanks,
+    woodNormal,
     roof,
+    roofNormal,
     marbleTile,
     leaves,
     bark,
+    barkNormal,
     plaster,
+    plasterNormal,
     raceTrack,
     pitchTurf,
     checkered,
     runway,
     waterBump,
+    waterNormal,
     glowTex,
+    billboards,
     envMap,
   };
 }
