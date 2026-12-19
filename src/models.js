@@ -1576,24 +1576,40 @@ export function createModelBuilders(T, tex, isSoftwareGl = false) {
     g.position.set(x, 0, z);
     g.rotation.y = rotY;
 
-    const mWall = stdMat(wallColor, 0.84, 0.04, wallMap, { unique: true });
-    const mTrim = stdMat(0xe5dfd3, 0.72, 0.06);
-    const mRoof = stdMat(roofColor, 0.7, 0.1, tex.roof);
-    const mWood = stdMat(0x7c5335, 0.78, 0.05, tex.woodPlanks);
-    const mStone = stdMat(0x7e858c, 0.86, 0.06, tex.cobble);
+    const mWall = stdMat(wallColor, 0.86, 0.04, wallMap, { unique: true });
+    // Strong contrasting trims so building edges & architectural details pop sharply (zero white washout!)
+    const isDarkWall = ((wallColor >> 16) & 255) * 0.3 + ((wallColor >> 8) & 255) * 0.59 + (wallColor & 255) * 0.11 < 115;
+    const trimHex = (kind === 'skyscraper' || kind === 'tower')
+      ? 0x2f3c4c
+      : isDarkWall ? 0xd9cdb8 : 0x5c4738;
+    const mTrim = stdMat(trimHex, 0.68, 0.12);
+    const mRail = stdMat(0x263238, 0.42, 0.55);
+    const mBalcGlass = new T.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.12, metalness: 0.55, transparent: true, opacity: 0.42 });
+    const mBalcFloor = stdMat(0x6b5b4f, 0.85, 0.05, tex.cobble);
+    const mRoof = stdMat(roofColor, 0.72, 0.1, tex.roof);
+    const mWood = stdMat(0x6e472b, 0.78, 0.05, tex.woodPlanks);
+    const mStone = stdMat(0x5f6872, 0.86, 0.06, tex.cobble);
     const mWin = new T.MeshStandardMaterial({
-      color: 0x7cb8d2,
+      color: 0x1e4e6e,
       emissive: 0xffc86b,
-      emissiveIntensity: 0.05,
-      roughness: 0.1,
-      metalness: 0.65,
+      emissiveIntensity: 0.08,
+      roughness: 0.08,
+      metalness: 0.78,
     });
 
-    addBox(g, w + 0.4, 0.38, d + 0.4, mStone, 0, 0.19, 0, false);
+    addBox(g, w + 0.5, 0.42, d + 0.5, mStone, 0, 0.21, 0, false);
     addBox(g, w, h, d, mWall, 0, 0.38 + h / 2, 0, true);
 
+    // Subtle corner pilasters for rich architectural depth
+    const mPilaster = stdMat(isDarkWall ? 0x94a3b8 : 0x454f5b, 0.75, 0.12);
+    for (const sx of [-1, 1]) {
+      for (const sz of [-1, 1]) {
+        addBox(g, 0.36, h + 0.04, 0.36, mPilaster, sx * (w / 2 + 0.03), 0.38 + h / 2, sz * (d / 2 + 0.03), false);
+      }
+    }
+
     // Architectural Base Plinth & Roof Cornice
-    addBox(g, w + 0.24, 0.26, d + 0.24, mTrim, 0, 0.38 + h, 0, false);
+    addBox(g, w + 0.36, 0.3, d + 0.36, mTrim, 0, 0.38 + h, 0, false);
 
     if (kind === 'tower' || kind === 'skyscraper') {
       const isSky = kind === 'skyscraper';
@@ -1667,20 +1683,168 @@ export function createModelBuilders(T, tex, isSoftwareGl = false) {
     g.add(doorPivot);
     addBox(g, 2.3, 0.2, 1.4, mStone, 0, 0.1, doorZSide * (d / 2 + 0.75), false);
 
-    const stories = Math.max(1, Math.min(6, Math.floor((h - 0.5) / 3.4)));
-    for (let s = 0; s < stories; s++) {
-      const wy = 1.85 + s * 3.4;
-      for (const wx of [-w * 0.3, w * 0.3]) {
-        addBox(g, 1.18, 1.15, 0.14, mTrim, wx, wy, doorZSide * (d / 2 + 0.02), false);
-        addBox(g, 0.98, 0.95, 0.18, mWin, wx, wy, doorZSide * (d / 2 + 0.03), false);
+    // Full-height rich framed windows + protruding sills + horizontal floor bands!
+    const totalStories = Math.max(1, Math.floor((h - 0.5) / 3.4));
+    const drawStories = Math.min(12, totalStories);
+    const stepY = drawStories > 1 ? Math.max(2.9, (h - 2.2) / drawStories) : 3.2;
+    const isTall = kind === 'tower' || kind === 'skyscraper';
+    const mPlant = stdMat(0x2f7d45, 0.85, 0.02);
+
+    // Rooftop terrace railings + lush terrace planters on flat-roof buildings!
+    if (kind === 'tower' || kind === 'skyscraper' || kind === 'shop' || kind === 'cafe' || kind === 'clothes') {
+      const rTop = 0.38 + h + 0.42;
+      addBox(g, w + 0.3, 0.58, 0.16, mRail, 0, rTop + 0.29, d / 2 + 0.08, false);
+      addBox(g, w + 0.3, 0.58, 0.16, mRail, 0, rTop + 0.29, -d / 2 - 0.08, false);
+      addBox(g, 0.16, 0.58, d + 0.3, mRail, -w / 2 - 0.08, rTop + 0.29, 0, false);
+      addBox(g, 0.16, 0.58, d + 0.3, mRail, w / 2 + 0.08, rTop + 0.29, 0, false);
+      // Corner terrace planter boxes with greenery
+      for (const px of [-w * 0.38, w * 0.38]) {
+        addBox(g, 1.35, 0.42, 0.85, stdMat(0x7c5335, 0.8, 0.04, tex.woodPlanks), px, rTop + 0.21, d * 0.36, false);
+        addSphere(g, 0.48, 8, 6, mPlant, px, rTop + 0.62, d * 0.36, false).scale.set(1.25, 0.72, 0.85);
       }
-      for (const wz of [-d * 0.25, d * 0.25]) {
-        addBox(g, 0.14, 1.15, 1.18, mTrim, -w / 2 - 0.02, wy, wz, false);
-        addBox(g, 0.18, 0.95, 0.98, mWin, -w / 2 - 0.03, wy, wz, false);
-        addBox(g, 0.14, 1.15, 1.18, mTrim, w / 2 + 0.02, wy, wz, false);
-        addBox(g, 0.18, 0.95, 0.98, mWin, w / 2 + 0.03, wy, wz, false);
+      if (!isTall) {
+        // Cozy café / shop rooftop deck timber patch
+        addBox(g, w * 0.55, 0.08, d * 0.45, mWood, 0, rTop + 0.04, -d * 0.12, false);
       }
     }
+
+    for (let s = 0; s < drawStories; s++) {
+      const wy = 2.0 + s * stepY;
+      if (wy > h - 0.75) break;
+
+      // Subtle architectural floor belt molding
+      if (s > 0) {
+        addBox(g, w + 0.18, 0.16, d + 0.18, mTrim, 0, wy - 1.25, 0, false);
+      }
+
+      // Front & Back windows (3 across on wider towers/buildings!)
+      const winCols = w >= 10.5 ? [-w * 0.32, 0, w * 0.32] : [-w * 0.28, w * 0.28];
+      for (const wx of winCols) {
+        // Skip ground-floor center window where front door sits
+        if (s === 0 && Math.abs(wx) < 0.5) {
+          addBox(g, 1.28, 1.38, 0.18, mTrim, wx, wy, -doorZSide * (d / 2 + 0.02), false);
+          addBox(g, 1.04, 1.14, 0.22, mWin, wx, wy, -doorZSide * (d / 2 + 0.03), false);
+          continue;
+        }
+        // Front window
+        addBox(g, 1.34, 1.38, 0.18, mTrim, wx, wy, doorZSide * (d / 2 + 0.02), false);
+        addBox(g, 1.08, 1.14, 0.22, mWin, wx, wy, doorZSide * (d / 2 + 0.03), false);
+        addBox(g, 1.48, 0.12, 0.32, mTrim, wx, wy - 0.68, doorZSide * (d / 2 + 0.08), false);
+        // Back window
+        addBox(g, 1.34, 1.38, 0.18, mTrim, wx, wy, -doorZSide * (d / 2 + 0.02), false);
+        addBox(g, 1.08, 1.14, 0.22, mWin, wx, wy, -doorZSide * (d / 2 + 0.03), false);
+      }
+      // Side windows
+      for (const wz of [-d * 0.25, d * 0.25]) {
+        addBox(g, 0.18, 1.38, 1.34, mTrim, -w / 2 - 0.02, wy, wz, false);
+        addBox(g, 0.22, 1.14, 1.08, mWin, -w / 2 - 0.03, wy, wz, false);
+        addBox(g, 0.18, 1.38, 1.34, mTrim, w / 2 + 0.02, wy, wz, false);
+        addBox(g, 0.22, 1.14, 1.08, mWin, w / 2 + 0.03, wy, wz, false);
+      }
+
+      // Projecting BALCONIES with safety glass/metal railings on upper residential & tower stories!
+      if (s >= 1 && (kind === 'house' || (isTall && s % 2 === 1))) {
+        const bz = doorZSide * (d / 2 + 0.56);
+        const bw = isTall ? Math.min(4.2, w * 0.48) : Math.min(3.4, w * 0.52);
+        addBox(g, bw, 0.18, 1.12, mBalcFloor, 0, wy - 0.78, bz, false);
+        // Glass railing front & sides
+        addBox(g, bw, 0.72, 0.08, mBalcGlass, 0, wy - 0.36, bz + doorZSide * 0.52, false);
+        addBox(g, bw + 0.06, 0.08, 0.12, mRail, 0, wy + 0.02, bz + doorZSide * 0.52, false);
+        addBox(g, 0.08, 0.74, 1.08, mRail, -bw / 2, wy - 0.35, bz, false);
+        addBox(g, 0.08, 0.74, 1.08, mRail, bw / 2, wy - 0.35, bz, false);
+        // Opposite rear balcony on tall towers
+        if (isTall && s % 4 === 1) {
+          const rbz = -doorZSide * (d / 2 + 0.52);
+          addBox(g, bw * 0.85, 0.18, 1.0, mBalcFloor, 0, wy - 0.78, rbz, false);
+          addBox(g, bw * 0.85, 0.68, 0.08, mBalcGlass, 0, wy - 0.36, rbz - doorZSide * 0.46, false);
+        }
+      }
+    }
+
+    // Small welcoming entry terrace / porch canopy on houses!
+    if (kind === 'house') {
+      const pz = doorZSide * (d / 2 + 0.95);
+      addBox(g, 3.2, 0.16, 1.65, mTrim, 0, 2.75, pz, false);
+      addCyl(g, 0.07, 0.08, 2.65, 8, mRail, -1.42, 1.4, pz + doorZSide * 0.62, false);
+      addCyl(g, 0.07, 0.08, 2.65, 8, mRail, 1.42, 1.4, pz + doorZSide * 0.62, false);
+      // Warm side porch planters
+      addBox(g, 0.72, 0.48, 0.72, stdMat(0xb45309, 0.8, 0.05), -1.65, 0.24, doorZSide * (d / 2 + 0.55), false);
+      addSphere(g, 0.42, 8, 6, mPlant, -1.65, 0.68, doorZSide * (d / 2 + 0.55), false);
+      addBox(g, 0.72, 0.48, 0.72, stdMat(0xb45309, 0.8, 0.05), 1.65, 0.24, doorZSide * (d / 2 + 0.55), false);
+      addSphere(g, 0.42, 8, 6, mPlant, 1.65, 0.68, doorZSide * (d / 2 + 0.55), false);
+    }
+
+    // Batch static facade/trim/window/balcony meshes by material into 1 draw call per material (~20x fewer draw calls!)
+    const mergeBuckets = new Map();
+    const toRemove = [];
+    for (let i = 0; i < g.children.length; i++) {
+      const ch = g.children[i];
+      if (!ch.isMesh || ch === doorPivot || !ch.geometry || !ch.material || Array.isArray(ch.material)) continue;
+      const geoAttrPos = ch.geometry.attributes.position;
+      if (!geoAttrPos) continue;
+      // Only main wall/roof/base cast or receive expensive shadows; trims/windows/railings skip shadow sampling
+      const isStructural = ch.castShadow || (ch.position.y < 0.35 && geoAttrPos.count <= 36);
+      ch.receiveShadow = isStructural && !isSoftwareGl;
+      const bKey = `${ch.material.uuid}|${ch.castShadow ? 1 : 0}|${ch.receiveShadow ? 1 : 0}|${ch.geometry.attributes.uv ? 1 : 0}|${ch.geometry.attributes.normal ? 1 : 0}`;
+      let b = mergeBuckets.get(bKey);
+      if (!b) {
+        b = { mat: ch.material, castShadow: ch.castShadow, receiveShadow: ch.receiveShadow, hasUv: !!ch.geometry.attributes.uv, hasNormal: !!ch.geometry.attributes.normal, meshes: [] };
+        mergeBuckets.set(bKey, b);
+      }
+      b.meshes.push(ch);
+    }
+    const _m4 = new T.Matrix4();
+    const _n3 = new T.Matrix3();
+    const _v = new T.Vector3();
+    for (const b of mergeBuckets.values()) {
+      if (b.meshes.length < 2) continue;
+      let totalVerts = 0;
+      const sources = [];
+      for (const m of b.meshes) {
+        const ng = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry;
+        totalVerts += ng.attributes.position.count;
+        m.updateMatrix();
+        sources.push({ m, ng, owned: !!m.geometry.index });
+      }
+      const posArr = new Float32Array(totalVerts * 3);
+      const normArr = b.hasNormal ? new Float32Array(totalVerts * 3) : null;
+      const uvArr = b.hasUv ? new Float32Array(totalVerts * 2) : null;
+      let offset = 0;
+      for (const { m, ng, owned } of sources) {
+        const pAttr = ng.attributes.position;
+        const nAttr = b.hasNormal ? ng.attributes.normal : null;
+        const uAttr = b.hasUv ? ng.attributes.uv : null;
+        _m4.copy(m.matrix);
+        _n3.getNormalMatrix(_m4);
+        const cnt = pAttr.count;
+        for (let vi = 0; vi < cnt; vi++) {
+          _v.fromBufferAttribute(pAttr, vi).applyMatrix4(_m4);
+          const i3 = (offset + vi) * 3;
+          posArr[i3] = _v.x; posArr[i3 + 1] = _v.y; posArr[i3 + 2] = _v.z;
+          if (normArr && nAttr) {
+            _v.fromBufferAttribute(nAttr, vi).applyMatrix3(_n3).normalize();
+            normArr[i3] = _v.x; normArr[i3 + 1] = _v.y; normArr[i3 + 2] = _v.z;
+          }
+          if (uvArr && uAttr) {
+            const i2 = (offset + vi) * 2;
+            uvArr[i2] = uAttr.getX(vi);
+            uvArr[i2 + 1] = uAttr.getY(vi);
+          }
+        }
+        offset += cnt;
+        if (owned) ng.dispose();
+        toRemove.push(m);
+      }
+      const mergedGeo = new T.BufferGeometry();
+      mergedGeo.setAttribute('position', new T.BufferAttribute(posArr, 3));
+      if (normArr) mergedGeo.setAttribute('normal', new T.BufferAttribute(normArr, 3));
+      if (uvArr) mergedGeo.setAttribute('uv', new T.BufferAttribute(uvArr, 2));
+      const mergedMesh = new T.Mesh(mergedGeo, b.mat);
+      mergedMesh.castShadow = b.castShadow;
+      mergedMesh.receiveShadow = b.receiveShadow;
+      g.add(mergedMesh);
+    }
+    for (let i = 0; i < toRemove.length; i++) g.remove(toRemove[i]);
 
     const localDoorZ = doorZSide * (d / 2 + 1.15);
     const doorWorld = new T.Vector3(x + Math.sin(rotY) * localDoorZ, 0, z + Math.cos(rotY) * localDoorZ);
@@ -2777,6 +2941,211 @@ export function createModelBuilders(T, tex, isSoftwareGl = false) {
     };
   }
 
+  // === ICONIC LANDMARK 1: NOVA-TOWER (Eiffel-Inspired Lattice Steel Tower, 88m Tall!) ===
+  function createNovaTower({ x = 84, z = -84 } = {}) {
+    const g = new T.Group();
+    g.position.set(x, 0, z);
+    const mIron = stdMat(0x8d6e52, 0.42, 0.72); // classic warm Eiffel bronze-iron
+    const mIronDark = stdMat(0x4b3828, 0.5, 0.65);
+    const mStone = stdMat(0x64748b, 0.84, 0.06, tex.cobble);
+    const mDeck = stdMat(0x334155, 0.62, 0.35);
+    const mGlass = new T.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.08, metalness: 0.75, transparent: true, opacity: 0.45 });
+    const mGold = stdMat(0xfbbf24, 0.25, 0.78, null, { emissive: 0xd97706, emissiveIntensity: 0.45 });
+
+    // Landscaped circular/octagonal plaza base
+    addCyl(g, 20.5, 21.5, 0.36, 16, mStone, 0, 0.18, 0, false);
+    addCyl(g, 14.5, 14.5, 0.42, 16, stdMat(0x475569, 0.82, 0.08, tex.cobble), 0, 0.21, 0, false);
+
+    // 4 Sweeping Curved Lattice Legs + Stone Piers (solid!)
+    const colliders = [];
+    const corners = [[-1, -1], [1, -1], [-1, 1], [1, 1]];
+    const tiers = [
+      { y0: 0.2, y1: 22.0, s0: 11.2, s1: 6.4, t: 2.35 },
+      { y0: 22.0, y1: 44.0, s0: 5.9, s1: 3.1, t: 1.55 },
+      { y0: 44.0, y1: 66.0, s0: 2.85, s1: 1.35, t: 0.92 },
+    ];
+
+    corners.forEach(([sx, sz]) => {
+      // Concrete foundation pier
+      addBox(g, 4.4, 2.2, 4.4, mStone, sx * 11.2, 1.1, sz * 11.2, true);
+      colliders.push({
+        minX: x + sx * 11.2 - 2.3,
+        maxX: x + sx * 11.2 + 2.3,
+        minZ: z + sz * 11.2 - 2.3,
+        maxZ: z + sz * 11.2 + 2.3,
+      });
+
+      // Multi-segment curved leg beams
+      tiers.forEach((tr) => {
+        const segs = 4;
+        for (let i = 0; i < segs; i++) {
+          const a = i / segs;
+          const b = (i + 1) / segs;
+          const yA = tr.y0 + (tr.y1 - tr.y0) * a;
+          const yB = tr.y0 + (tr.y1 - tr.y0) * b;
+          const sA = tr.s0 + (tr.s1 - tr.s0) * Math.pow(a, 0.82);
+          const sB = tr.s0 + (tr.s1 - tr.s0) * Math.pow(b, 0.82);
+          const pA = new T.Vector3(sx * sA, yA, sz * sA);
+          const pB = new T.Vector3(sx * sB, yB, sz * sB);
+          const len = pA.distanceTo(pB);
+          const beam = new T.Mesh(new T.BoxGeometry(tr.t * (1 - a * 0.25), len + 0.35, tr.t * (1 - a * 0.25)), i % 2 === 0 ? mIron : mIronDark);
+          beam.position.copy(pA).add(pB).multiplyScalar(0.5);
+          beam.lookAt(pB);
+          beam.rotateX(Math.PI / 2);
+          beam.castShadow = !isSoftwareGl;
+          g.add(beam);
+        }
+      });
+    });
+
+    // Grand Arches spanning all 4 ground faces!
+    for (let side = 0; side < 4; side++) {
+      const archG = new T.Group();
+      archG.rotation.y = (side * Math.PI) / 2;
+      const arch = new T.Mesh(new T.TorusGeometry(8.6, 0.45, 8, 18, Math.PI), mIron);
+      arch.position.set(0, 6.2, 8.8);
+      archG.add(arch);
+      g.add(archG);
+    }
+
+    // Horizontal lattice cross-girders between decks
+    [12, 18, 28, 36, 52, 60].forEach((gy) => {
+      const half = gy < 22 ? 9.5 - (gy / 22) * 3.1 : gy < 44 ? 6.0 - ((gy - 22) / 22) * 2.8 : 2.9 - ((gy - 44) / 22) * 1.4;
+      addBox(g, half * 2.1, 0.55, 0.55, mIronDark, 0, gy, half, false);
+      addBox(g, half * 2.1, 0.55, 0.55, mIronDark, 0, gy, -half, false);
+      addBox(g, 0.55, 0.55, half * 2.1, mIronDark, -half, gy, 0, false);
+      addBox(g, 0.55, 0.55, half * 2.1, mIronDark, half, gy, 0, false);
+    });
+
+    // 3 Panoramic Accessible Observation Decks + Safety Glass Railings
+    const decks = [
+      { y: 22.0, size: 15.6, label: '1st Deck (22m)' },
+      { y: 44.0, size: 10.6, label: '2nd Deck (44m)' },
+      { y: 66.0, size: 6.8, label: 'Top Panoramic Deck (66m)' },
+    ];
+    decks.forEach((dk, i) => {
+      addBox(g, dk.size, 1.2, dk.size, mDeck, 0, dk.y, 0, false);
+      addBox(g, dk.size + 0.55, 0.35, dk.size + 0.55, mGold, 0, dk.y - 0.45, 0, false);
+      // Warm perimeter light strip
+      addBox(g, dk.size + 0.4, 0.16, dk.size + 0.4, stdMat(0xfde68a, 0.2, 0.3, null, { emissive: 0xf59e0b, emissiveIntensity: 0.72 }), 0, dk.y + 0.55, 0, false);
+      // Glass safety railings around deck
+      const hs = dk.size / 2 - 0.15;
+      addBox(g, dk.size, 1.15, 0.14, mGlass, 0, dk.y + 1.15, hs, false);
+      addBox(g, dk.size, 1.15, 0.14, mGlass, 0, dk.y + 1.15, -hs, false);
+      addBox(g, 0.14, 1.15, dk.size, mGlass, -hs, dk.y + 1.15, 0, false);
+      addBox(g, 0.14, 1.15, dk.size, mGlass, hs, dk.y + 1.15, 0, false);
+      // Small observation kiosk pavilion on Decks 1 & 2
+      if (i < 2) {
+        addBox(g, dk.size * 0.42, 2.8, dk.size * 0.42, mIronDark, 0, dk.y + 2.0, 0, false);
+        addBox(g, dk.size * 0.46, 0.28, dk.size * 0.46, mGold, 0, dk.y + 3.45, 0, false);
+      }
+    });
+
+    // Central glass elevator shaft spine + pinnacle lantern spire to 88m!
+    addBox(g, 2.4, 66.5, 2.4, mGlass, 0, 33.4, 0, false);
+    addBox(g, 0.22, 66.5, 0.22, mGold, -1.2, 33.4, -1.2, false);
+    addBox(g, 0.22, 66.5, 0.22, mGold, 1.2, 33.4, 1.2, false);
+    addCyl(g, 0.9, 1.85, 8.5, 12, mIron, 0, 70.6, 0, false);
+    addSphere(g, 1.45, 14, 10, mGold, 0, 75.3, 0, false);
+    addCyl(g, 0.08, 0.45, 13.0, 10, stdMat(0xf8fafc, 0.2, 0.9), 0, 82.0, 0, false);
+    const beacon = addSphere(g, 0.55, 10, 8, stdMat(0xfef08a, 0.15, 0.2, null, { emissive: 0xfacc15, emissiveIntensity: 1.8 }), 0, 88.6, 0, false);
+
+    // Base illuminated nameplate sign facing Capital road
+    const signTex = makeLabelTexture('NOVA-TOWER', '#1f160e', '#fbbf24');
+    const signMesh = new T.Mesh(new T.BoxGeometry(9.6, 1.85, 0.35), stdMat(0xffffff, 0.35, 0.2, signTex, { emissiveMap: signTex, emissive: 0xfde68a, emissiveIntensity: 0.45 }));
+    signMesh.position.set(0, 3.8, 15.8);
+    g.add(signMesh);
+
+    return { group: g, colliders, decks, beacon, x, z };
+  }
+
+  // === ICONIC LANDMARK 2: BURJ NOVATERRA (Burj Khalifa-Inspired Spiraling Y-Wing Supertall, 118m!) ===
+  function createBurjTower({ x = -92, z = -88 } = {}) {
+    const g = new T.Group();
+    g.position.set(x, 0, z);
+    const mGlass = new T.MeshStandardMaterial({
+      color: 0x0e5e7d,
+      emissive: 0x38bdf8,
+      emissiveIntensity: 0.12,
+      roughness: 0.08,
+      metalness: 0.88,
+    });
+    const mSilver = stdMat(0xcbd5e1, 0.28, 0.82);
+    const mDark = stdMat(0x1e293b, 0.45, 0.6);
+    const mPool = new T.MeshStandardMaterial({ color: 0x0ea5e9, roughness: 0.08, metalness: 0.5, transparent: true, opacity: 0.84 });
+    const mDeck = stdMat(0x1e293b, 0.42, 0.5);
+    const mRail = new T.MeshStandardMaterial({ color: 0x7dd3fc, roughness: 0.1, metalness: 0.6, transparent: true, opacity: 0.48 });
+
+    // Reflecting Plaza & Circular Turquoise Fountain Lake Base
+    addCyl(g, 24.5, 25.5, 0.35, 24, stdMat(0x475569, 0.82, 0.08, tex.cobble), 0, 0.175, 0, false);
+    addCyl(g, 19.2, 19.2, 0.22, 24, mPool, 0, 0.28, 0, false);
+    addCyl(g, 12.2, 12.6, 0.72, 18, mDark, 0, 0.36, 0, false);
+
+    // Spiraling Y-shaped stepped setbacks rising to 96m + gleaming spire to 118m!
+    const coreH = 96;
+    addCyl(g, 1.35, 4.4, coreH, 12, mGlass, 0, coreH / 2 + 0.35, 0, true);
+    const tiers = [
+      { y: 12, h: 24, len: 11.4, w: 4.5, angOff: 0 },
+      { y: 21, h: 32, len: 9.8, w: 3.9, angOff: 0.1 },
+      { y: 31, h: 42, len: 8.2, w: 3.4, angOff: 0.2 },
+      { y: 40, h: 52, len: 6.7, w: 2.9, angOff: 0.3 },
+      { y: 50, h: 62, len: 5.2, w: 2.4, angOff: 0.4 },
+      { y: 60, h: 72, len: 3.9, w: 2.0, angOff: 0.5 },
+      { y: 70, h: 82, len: 2.9, w: 1.55, angOff: 0.6 },
+    ];
+    for (let wi = 0; wi < 3; wi++) {
+      const baseAng = (wi * Math.PI * 2) / 3;
+      tiers.forEach((tr, ti) => {
+        const wingAng = baseAng + (ti % 2 === 0 ? 0 : tr.angOff * 0.18);
+        const wingG = new T.Group();
+        wingG.rotation.y = wingAng;
+        const hSeg = tr.h * 0.68;
+        addBox(wingG, tr.w, hSeg, tr.len, mGlass, 0, hSeg / 2 + 0.35, tr.len * 0.46, ti === 0);
+        // Brushed silver rounded leading nose & floor setback collar
+        addCyl(wingG, tr.w * 0.49, tr.w * 0.49, hSeg, 10, mSilver, 0, hSeg / 2 + 0.35, tr.len * 0.96, false);
+        addBox(wingG, tr.w + 0.35, 0.38, tr.len + 0.5, mSilver, 0, hSeg + 0.45, tr.len * 0.46, false);
+        g.add(wingG);
+      });
+    }
+
+    // Horizontal gleaming silver architectural ring bands
+    for (let ry = 10; ry <= 86; ry += 7.5) {
+      const rad = Math.max(1.4, 8.8 - (ry / 92) * 7.1);
+      addCyl(g, rad, rad, 0.28, 18, mSilver, 0, ry, 0, false);
+    }
+
+    // Accessible Exterior Sky Observation Deck Platforms (for multi-floor Elevator!)
+    const decks = [
+      { y: 18.0, size: 15.0, label: '12F Terrace' },
+      { y: 36.0, size: 12.2, label: '24F Sky Lounge' },
+      { y: 54.0, size: 9.6, label: '36F Horizon Deck' },
+      { y: 72.0, size: 7.4, label: '48F Cloud Observatory' },
+      { y: 88.0, size: 5.8, label: '60F At The Top!' },
+    ];
+    decks.forEach((dk) => {
+      addCyl(g, dk.size * 0.56, dk.size * 0.56, 0.72, 18, mDeck, 0, dk.y, 0, false);
+      addCyl(g, dk.size * 0.58, dk.size * 0.58, 0.16, 18, stdMat(0x38bdf8, 0.2, 0.4, null, { emissive: 0x0ea5e9, emissiveIntensity: 0.78 }), 0, dk.y + 0.28, 0, false);
+      const rRing = new T.Mesh(new T.CylinderGeometry(dk.size * 0.55, dk.size * 0.55, 1.05, 18, 1, true), mRail);
+      rRing.position.set(0, dk.y + 0.88, 0);
+      g.add(rRing);
+    });
+
+    // Iconic needle spire reaching 118m!
+    addCyl(g, 0.12, 1.25, 22.0, 12, stdMat(0xe2e8f0, 0.18, 0.92), 0, 107.0, 0, false);
+    const beacon = addSphere(g, 0.65, 10, 8, stdMat(0xf87171, 0.15, 0.2, null, { emissive: 0xef4444, emissiveIntensity: 1.9 }), 0, 118.2, 0, false);
+
+    // Grand Lobby Entrance & Nameplate facing South
+    const signTex = makeLabelTexture('BURJ NOVATERRA', '#0b1929', '#38bdf8');
+    const signMesh = new T.Mesh(new T.BoxGeometry(10.8, 1.85, 0.35), stdMat(0xffffff, 0.3, 0.3, signTex, { emissiveMap: signTex, emissive: 0x7dd3fc, emissiveIntensity: 0.48 }));
+    signMesh.position.set(0, 4.1, 13.8);
+    g.add(signMesh);
+
+    const colliders = [
+      { minX: x - 11.2, maxX: x + 11.2, minZ: z - 11.2, maxZ: z + 11.2 },
+    ];
+    return { group: g, colliders, decks, beacon, x, z };
+  }
+
   return {
     stdMat,
     addBox,
@@ -2811,6 +3180,8 @@ export function createModelBuilders(T, tex, isSoftwareGl = false) {
     createBusStop,
     createAirplane,
     createBuilding,
+    createNovaTower,
+    createBurjTower,
     createDriveThruBuilding,
     createFuelStation,
     createRepairGarage,

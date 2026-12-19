@@ -27,6 +27,8 @@ export function createWorld(T, scene, tex, models, isSoftwareGl) {
     createBusStop,
     createAirplane,
     createBuilding,
+    createNovaTower,
+    createBurjTower,
     createDriveThruBuilding,
     createFuelStation,
     createRepairGarage,
@@ -43,6 +45,8 @@ export function createWorld(T, scene, tex, models, isSoftwareGl) {
   // === SPATIAL ZONE CULLING & ZONE-LOCAL COLLIDERS ===
   const cullZones = [];
   const globalColliders = [];
+  const elevators = [];
+  const cityPeds = [];
   function makeZone(name, cx, cz, radius) {
     const group = new T.Group();
     scene.add(group);
@@ -106,16 +110,21 @@ export function createWorld(T, scene, tex, models, isSoftwareGl) {
     }
   }
 
+  const _nearColliders = [];
   function getCollidersNear(x, z) {
-    const list = [...globalColliders];
-    for (const zObj of cullZones) {
-      if (Math.hypot(x - zObj.cx, z - zObj.cz) <= zObj.radius + 35) {
-        for (let i = 0; i < zObj.colliders.length; i++) {
-          list.push(zObj.colliders[i]);
-        }
+    _nearColliders.length = 0;
+    for (let i = 0; i < globalColliders.length; i++) _nearColliders.push(globalColliders[i]);
+    for (let zi = 0; zi < cullZones.length; zi++) {
+      const zObj = cullZones[zi];
+      const dx = x - zObj.cx;
+      const dz = z - zObj.cz;
+      const maxD = zObj.radius + 35;
+      if (dx * dx + dz * dz <= maxD * maxD) {
+        const cols = zObj.colliders;
+        for (let i = 0; i < cols.length; i++) _nearColliders.push(cols[i]);
       }
     }
-    return list;
+    return _nearColliders;
   }
 
   // === CONTINUOUS MULTI-RANGE MOUNTAIN HEIGHTFIELD (Timberpeak, Redrock, Pinecrest, Goldfield) ===
@@ -878,6 +887,87 @@ export function createWorld(T, scene, tex, models, isSoftwareGl) {
       });
       animatedDoors.push({ pivot: b.doorPivot, x: b.doorWorld.x, z: b.doorWorld.z, open: 0 });
     }
+
+    // Automatically register an interactive multi-floor Elevator for EVERY building taller than 5 floors!
+    const numFloors = Math.max(1, Math.round((cfg.h || 5) / 3.4));
+    if (numFloors > 5 && cfg.kind !== 'drive_thru') {
+      const ex = b.exitVec || new T.Vector3(0, 0, cfg.doorZSide || 1);
+      const sideX = -ex.z;
+      const sideZ = ex.x;
+      const padX = b.doorWorld.x + sideX * 2.8 + ex.x * 0.4;
+      const padZ = b.doorWorld.z + sideZ * 2.8 + ex.z * 0.4;
+      const topY = yOffset + b.roofY;
+      // Visible glowing lobby elevator button kiosk beside building entrance
+      const kiosk = new T.Group();
+      kiosk.position.set(padX, yOffset, padZ);
+      addBox(kiosk, 0.95, 2.25, 0.35, stdMat(0x1e293b, 0.4, 0.6), 0, 1.125, 0, false);
+      addBox(kiosk, 0.68, 0.42, 0.4, stdMat(0x38bdf8, 0.2, 0.3, null, { emissive: 0x0284c7, emissiveIntensity: 0.78 }), 0, 1.72, 0, false);
+      zone.group.add(kiosk);
+
+      // Build clean clickable floor list (G, intermediate sky-balcony floors, and Top Rooftop!)
+      const floorList = [{ floor: 1, label: 'G — Lobby', y: yOffset, isGround: true }];
+      const step = numFloors > 14 ? 4 : numFloors > 9 ? 3 : 2;
+      for (let f = step + 1; f < numFloors; f += step) {
+        floorList.push({
+          floor: f,
+          label: `${f}F — Balcony Deck`,
+          y: yOffset + Math.min(b.roofY - 0.5, (f - 1) * 3.4 + 0.5),
+          isBalcony: true,
+        });
+      }
+      floorList.push({
+        floor: numFloors,
+        label: `${numFloors}F — Rooftop Terrace`,
+        y: topY,
+        isTop: true,
+      });
+
+      const elevId = `elev_${elevators.length}`;
+      const elevObj = {
+        id: elevId,
+        name: cfg.signLabel || `${numFloors}-Floor Tower`,
+        floors: floorList,
+        groundX: padX,
+        groundZ: padZ,
+        groundY: yOffset,
+        topX: cfg.x,
+        topZ: cfg.z,
+        bounds: {
+          minX: b.bounds.minX + 0.4,
+          maxX: b.bounds.maxX - 0.4,
+          minZ: b.bounds.minZ + 0.4,
+          maxZ: b.bounds.maxZ - 0.4,
+        },
+        balconyX: b.doorWorld.x + ex.x * 0.4,
+        balconyZ: b.doorWorld.z + ex.z * 0.4,
+      };
+      elevators.push(elevObj);
+
+      // Ground lobby elevator trigger
+      outsidePlaces.push({
+        name: `Elevator (${numFloors}F) — ${elevObj.name}`,
+        x: padX,
+        y: yOffset,
+        z: padZ,
+        r: 2.9,
+        type: 'elevator_panel',
+        elevatorId: elevId,
+        currentFloor: 1,
+      });
+      // Rooftop elevator return trigger
+      outsidePlaces.push({
+        name: `Elevator Down — ${elevObj.name}`,
+        x: cfg.x,
+        y: topY,
+        z: cfg.z,
+        r: 3.6,
+        type: 'elevator_panel',
+        elevatorId: elevId,
+        currentFloor: numFloors,
+        minY: topY - 4.0,
+        maxY: topY + 6.0,
+      });
+    }
     return b;
   }
 
@@ -906,14 +996,14 @@ export function createWorld(T, scene, tex, models, isSoftwareGl) {
   animatedDoors.push({ pivot: lodge.doorPivot, x: lodge.doorWorld.x, z: lodge.doorWorld.z, open: 0 });
   zoneById.timberpeak.colliders.push(lodge.bounds);
 
-  // Capital Interiors & Core Buildings (Automatically switch to 1st Person View inside!)
-  registerBuilding({ x: -18, z: -19, w: 10.5, h: 5.4, d: 8.2, wallMap: tex.plaster, wallColor: 0xf4e8d1, roofColor: 0x994235, kind: 'house', doorZSide: 1, signLabel: 'Home Villa' }, 'home', [1500, 0]);
-  registerBuilding({ x: 18, z: -18, w: 11.5, h: 5.0, d: 8.0, wallMap: tex.brick, wallColor: 0xe6d5c3, accentColor: 0x0284c7, kind: 'shop', doorZSide: 1, signLabel: 'FreshMart' }, 'shop', [1560, 0]);
-  registerBuilding({ x: -18, z: 17, w: 10.2, h: 4.8, d: 7.5, wallMap: tex.woodPlanks, wallColor: 0xead7be, accentColor: 0xb45309, kind: 'cafe', doorZSide: -1, signLabel: 'Horizon Café' }, 'cafe', [1620, 0]);
-  registerBuilding({ x: -50, z: 17, w: 10.0, h: 4.8, d: 7.5, wallMap: tex.plaster, wallColor: 0xfce7f3, accentColor: 0xdb2777, kind: 'clothes', doorZSide: 1, rotY: Math.PI / 2, signLabel: 'Aura Boutique' }, 'clothes', [1680, 0]);
+  // Capital Interiors & Core Buildings (Vibrant architectural colors — zero white washout!)
+  registerBuilding({ x: -18, z: -19, w: 10.5, h: 5.4, d: 8.2, wallMap: tex.plaster, wallColor: 0xd9a06b, roofColor: 0x8b3a2b, kind: 'house', doorZSide: 1, signLabel: 'Home Villa' }, 'home', [1500, 0]);
+  registerBuilding({ x: 18, z: -18, w: 11.5, h: 5.0, d: 8.0, wallMap: tex.brick, wallColor: 0xb8644e, accentColor: 0x0284c7, kind: 'shop', doorZSide: 1, signLabel: 'FreshMart' }, 'shop', [1560, 0]);
+  registerBuilding({ x: -18, z: 17, w: 10.2, h: 4.8, d: 7.5, wallMap: tex.woodPlanks, wallColor: 0xc9965d, accentColor: 0xb45309, kind: 'cafe', doorZSide: -1, signLabel: 'Horizon Café' }, 'cafe', [1620, 0]);
+  registerBuilding({ x: -50, z: 17, w: 10.0, h: 4.8, d: 7.5, wallMap: tex.plaster, wallColor: 0xb85c88, accentColor: 0xdb2777, kind: 'clothes', doorZSide: 1, rotY: Math.PI / 2, signLabel: 'Aura Boutique' }, 'clothes', [1680, 0]);
   registerBuilding({ x: -18, z: 53, w: 13.0, h: 6.2, d: 10.5, wallMap: tex.brick, wallColor: 0x312e81, accentColor: 0xf43f5e, kind: 'cinema', doorZSide: -1, signLabel: 'Starlight Cinema' }, 'cinema', [1740, 0]);
-  registerBuilding({ x: -53, z: -52, w: 13.5, h: 36, d: 13.5, wallMap: tex.plaster, wallColor: 0xcbd5e1, kind: 'skyscraper', doorZSide: 1, signLabel: 'Novaterra Grand Skyscraper' }, 'skyscraper', [1800, 0]);
-  registerBuilding({ x: 18, z: -53, w: 14.0, h: 7.2, d: 11.0, wallMap: tex.plaster, wallColor: 0xf1f5f9, kind: 'cityhall', doorZSide: 1, signLabel: 'Novaterra City Hall' }, 'cityhall', [1860, 0]);
+  registerBuilding({ x: -53, z: -52, w: 13.5, h: 36, d: 13.5, wallMap: tex.plaster, wallColor: 0x4e6e88, kind: 'skyscraper', doorZSide: 1, signLabel: 'Novaterra Grand Skyscraper' }, 'skyscraper', [1800, 0]);
+  registerBuilding({ x: 18, z: -53, w: 14.0, h: 7.2, d: 11.0, wallMap: tex.plaster, wallColor: 0xd4c2a3, kind: 'cityhall', doorZSide: 1, signLabel: 'Novaterra City Hall' }, 'cityhall', [1860, 0]);
 
   // Real Exterior Panoramic Elevator Shaft & 36m Rooftop Skydeck on Novaterra Grand Skyscraper (-53, -52)!
   const skyDeckY = 36.6;
@@ -942,6 +1032,100 @@ export function createWorld(T, scene, tex, models, isSoftwareGl) {
     { name: 'Ride Glass Elevator to 40F Skydeck', x: -44.6, z: -52, r: 2.8, type: 'elevator_outside', minY: 0, maxY: 4 },
     { name: 'Take Elevator Down to Ground Lobby', x: -44.6, z: -52, r: 3.0, type: 'elevator_outside', minY: 32, maxY: 42 }
   );
+
+  // === ICONIC LANDMARK: NOVA-TOWER (Eiffel-Inspired Lattice Tower, 88m) at (86, -86) ===
+  const novaTower = createNovaTower({ x: 86, z: -86 });
+  scene.add(novaTower.group);
+  novaTower.colliders.forEach((c) => { zCap.colliders.push(c); globalColliders.push(c); });
+  const novaFloors = [
+    { floor: 0, label: 'G — Champ Plaza', y: 0.35, isGround: true },
+    { floor: 1, label: '1st Deck (22m)', y: 22.65, isDeck: true, half: 7.1 },
+    { floor: 2, label: '2nd Deck (44m)', y: 44.65, isDeck: true, half: 4.7 },
+    { floor: 3, label: 'Top Panoramic Deck (66m)', y: 66.65, isDeck: true, half: 2.9, isTop: true },
+  ];
+  const novaElev = {
+    id: 'elev_nova_tower',
+    name: 'Nova-Tower (88m)',
+    floors: novaFloors,
+    groundX: 86,
+    groundZ: -70.5,
+    groundY: 0,
+    topX: 86,
+    topZ: -86,
+    isLandmark: true,
+    bounds: { minX: 78.9, maxX: 93.1, minZ: -93.1, maxZ: -78.9 },
+  };
+  elevators.push(novaElev);
+  novaFloors.forEach((fl) => {
+    rooftopPads.push({
+      minX: 86 - (fl.half || 10),
+      maxX: 86 + (fl.half || 10),
+      minZ: -86 - (fl.half || 10),
+      maxZ: -86 + (fl.half || 10),
+      roofY: fl.y,
+      label: `Nova-Tower ${fl.label}`,
+    });
+    outsidePlaces.push({
+      name: fl.isGround ? 'Nova-Tower Elevator (Select Deck)' : `Nova-Tower Elevator (${fl.label})`,
+      x: fl.isGround ? 86 : 86,
+      z: fl.isGround ? -70.5 : -86,
+      y: fl.y,
+      r: fl.isGround ? 4.2 : 4.2,
+      type: 'elevator_panel',
+      elevatorId: 'elev_nova_tower',
+      currentFloor: fl.floor,
+      minY: fl.y - 4.0,
+      maxY: fl.y + 6.0,
+    });
+  });
+
+  // === ICONIC LANDMARK: BURJ NOVATERRA (Burj Khalifa-Inspired Supertall, 118m) at (-92, -92) ===
+  const burjTower = createBurjTower({ x: -92, z: -92 });
+  scene.add(burjTower.group);
+  burjTower.colliders.forEach((c) => { zCap.colliders.push(c); globalColliders.push(c); });
+  const burjFloors = [
+    { floor: 0, label: 'G — Fountain Lobby', y: 0.35, isGround: true },
+    { floor: 12, label: '12F Terrace (18m)', y: 18.4, isDeck: true, half: 7.5 },
+    { floor: 24, label: '24F Sky Lounge (36m)', y: 36.4, isDeck: true, half: 6.1 },
+    { floor: 36, label: '36F Horizon Deck (54m)', y: 54.4, isDeck: true, half: 4.8 },
+    { floor: 48, label: '48F Cloud Obs. (72m)', y: 72.4, isDeck: true, half: 3.7 },
+    { floor: 60, label: '60F At The Top! (88m)', y: 88.4, isDeck: true, half: 2.8, isTop: true },
+  ];
+  const burjElev = {
+    id: 'elev_burj_novaterra',
+    name: 'Burj Novaterra (118m)',
+    floors: burjFloors,
+    groundX: -92,
+    groundZ: -74.5,
+    groundY: 0,
+    topX: -92,
+    topZ: -92,
+    isLandmark: true,
+    bounds: { minX: -100, maxX: -84, minZ: -100, maxZ: -84 },
+  };
+  elevators.push(burjElev);
+  burjFloors.forEach((fl) => {
+    rooftopPads.push({
+      minX: -92 - (fl.half || 10),
+      maxX: -92 + (fl.half || 10),
+      minZ: -92 - (fl.half || 10),
+      maxZ: -92 + (fl.half || 10),
+      roofY: fl.y,
+      label: `Burj Novaterra ${fl.label}`,
+    });
+    outsidePlaces.push({
+      name: fl.isGround ? 'Burj Novaterra Express Elevator' : `Burj Elevator (${fl.label})`,
+      x: fl.isGround ? -92 : -92,
+      z: fl.isGround ? -74.5 : -92,
+      y: fl.y,
+      r: 4.5,
+      type: 'elevator_panel',
+      elevatorId: 'elev_burj_novaterra',
+      currentFloor: fl.floor,
+      minY: fl.y - 4.0,
+      maxY: fl.y + 6.0,
+    });
+  });
 
   // Cafe Umbrellas (with colliders)
   for (const ux of [-21, -15]) {
@@ -1002,12 +1186,12 @@ export function createWorld(T, scene, tex, models, isSoftwareGl) {
   (rg2.colliders || [rg2.bounds]).forEach((c) => { zTrack.colliders.push(c); globalColliders.push(c); });
   repairGarages.push(rg1, rg2);
 
-  // Capital Skyscrapers & Villas (All Enterable!)
+  // Capital Skyscrapers & Villas (All Enterable, Rich Architectural Colors!)
   [
-    { x: -53, z: 52, w: 12, h: 28, d: 12, wallMap: tex.brick, wallColor: 0xd9b89c, kind: 'skyscraper', doorZSide: -1, signLabel: 'Meridian Skyscraper' },
-    { x: 53, z: -18, w: 12.5, h: 40, d: 12.5, wallMap: tex.plaster, wallColor: 0xbfd3e0, kind: 'skyscraper', doorZSide: -1, signLabel: 'Caspian Spire Tower' },
-    { x: 53, z: 52, w: 10, h: 5.5, d: 8, wallMap: tex.plaster, wallColor: 0xf1dec2, roofColor: 0x3b6e7c, kind: 'house', doorZSide: -1, signLabel: 'Harbor Villa' },
-    { x: -18, z: -53, w: 10, h: 5.4, d: 8, wallMap: tex.brick, wallColor: 0xe2c7b3, roofColor: 0x475569, kind: 'house', doorZSide: 1, signLabel: 'Alpine Gate Villa' },
+    { x: -53, z: 52, w: 12, h: 28, d: 12, wallMap: tex.brick, wallColor: 0xa66348, kind: 'skyscraper', doorZSide: -1, signLabel: 'Meridian Skyscraper' },
+    { x: 53, z: -18, w: 12.5, h: 40, d: 12.5, wallMap: tex.plaster, wallColor: 0x3b6b88, kind: 'skyscraper', doorZSide: -1, signLabel: 'Caspian Spire Tower' },
+    { x: 53, z: 52, w: 10, h: 5.5, d: 8, wallMap: tex.plaster, wallColor: 0xcf9b63, roofColor: 0x2c5c69, kind: 'house', doorZSide: -1, signLabel: 'Harbor Villa' },
+    { x: -18, z: -53, w: 10, h: 5.4, d: 8, wallMap: tex.brick, wallColor: 0xb57458, roofColor: 0x334155, kind: 'house', doorZSide: 1, signLabel: 'Alpine Gate Villa' },
   ].forEach((cfg) => registerBuilding(cfg, null, null, zCap));
 
   // === NOVATERRA POLICE HQ (58, 108) & STATE PRISON (-56, 166) ===
@@ -1132,7 +1316,7 @@ export function createWorld(T, scene, tex, models, isSoftwareGl) {
     bg.passedIllegal = false;
   });
 
-  // === CITY BUS STOPS ===
+  // === CITY BUS STOPS (WITH SOLID COLLIDERS!) ===
   const busStopSpots = [
     { x: -14, z: -6.5, rotY: 0, name: 'City Hall / Central' },
     { x: 30, z: -6.5, rotY: 0, name: 'FreshMart Plaza' },
@@ -1143,6 +1327,12 @@ export function createWorld(T, scene, tex, models, isSoftwareGl) {
   busStopSpots.forEach((bs) => {
     const stopMesh = createBusStop(bs);
     scene.add(stopMesh);
+    const rot90 = Math.abs(Math.sin(bs.rotY || 0)) > 0.7;
+    const hw = rot90 ? 0.95 : 2.15;
+    const hd = rot90 ? 2.15 : 0.95;
+    const colBox = { minX: bs.x - hw, maxX: bs.x + hw, minZ: bs.z - hd, maxZ: bs.z + hd };
+    zCap.colliders.push(colBox);
+    globalColliders.push(colBox);
   });
 
   // === APEX KARTING ARENA (-118, 108) ===
@@ -1295,18 +1485,19 @@ export function createWorld(T, scene, tex, models, isSoftwareGl) {
   ].forEach(([x, z, type, s]) => addVoxelTree(x, z, type, s, zCap, 0));
 
   // === PROCEDURAL GENERATOR FOR ALL OTHER 14 FULL-SIZED CITIES ACROSS THE COUNTRY ===
+  // Rich, saturated, architectural color palettes — NO washed-out white walls!
   const paletteByTheme = {
-    harbor: { walls: [0xfef3c7, 0xe0f2fe, 0xf1f5f9], roof: 0x0284c7, tree: 'cherry' },
-    racing: { walls: [0xe2e8f0, 0xfee2e2, 0x334155], roof: 0xef4444, tree: 'pine' },
-    sports: { walls: [0xd1fae5, 0xf1f5f9, 0xbae6fd], roof: 0x10b981, tree: 'oak' },
-    alpine: { walls: [0xf1dec2, 0xe2e8f0, 0xd9b89c], roof: 0x334155, tree: 'pine' },
-    airport: { walls: [0xe2e8f0, 0xcbd5e1, 0xbae6fd], roof: 0x0369a1, tree: 'oak' },
-    resort: { walls: [0xfef08a, 0xffedd5, 0xfce7f3], roof: 0xea580c, tree: 'cherry' },
-    tech: { walls: [0xcbd5e1, 0xdbeafe, 0x94a3b8], roof: 0x1e293b, tree: 'oak' },
-    canyon: { walls: [0xfed7aa, 0xfecaca, 0xe7d2a2], roof: 0x9a3412, tree: 'oak' },
-    forest: { walls: [0xe6d5c3, 0xd9f99d, 0xf4e8d1], roof: 0x166534, tree: 'pine' },
-    airfield: { walls: [0xfef3c7, 0xe2e8f0, 0xdbeafe], roof: 0x854d0e, tree: 'oak' },
-    modern: { walls: [0xe0e7ff, 0xf1f5f9, 0xfae8ff], roof: 0x4338ca, tree: 'cherry' },
+    harbor: { walls: [0x3b7c8e, 0xd49a5a, 0x4b647d], roof: 0x0e5a78, tree: 'cherry' },
+    racing: { walls: [0x475569, 0xa83a3a, 0x2c3e50], roof: 0xdc2626, tree: 'pine' },
+    sports: { walls: [0x3d8b6f, 0x466d8e, 0xb88b4a], roof: 0x059669, tree: 'oak' },
+    alpine: { walls: [0x9e7152, 0x6b7b8c, 0xb8926a], roof: 0x334155, tree: 'pine' },
+    airport: { walls: [0x516880, 0x3b5978, 0x8d6e53], roof: 0x0369a1, tree: 'oak' },
+    resort: { walls: [0xd99b38, 0xc97349, 0xb55978], roof: 0xea580c, tree: 'cherry' },
+    tech: { walls: [0x3d4e63, 0x355c7d, 0x5c6f82], roof: 0x1e293b, tree: 'oak' },
+    canyon: { walls: [0xb8623d, 0xa64b3e, 0xc98b51], roof: 0x7c2d12, tree: 'oak' },
+    forest: { walls: [0x8b6748, 0x5c7d47, 0xa67c52], roof: 0x166534, tree: 'pine' },
+    airfield: { walls: [0xb88e4f, 0x566b80, 0x4e7a8f], roof: 0x854d0e, tree: 'oak' },
+    modern: { walls: [0x4f5d95, 0x6d5285, 0x3b7a8c], roof: 0x3730a3, tree: 'cherry' },
   };
 
   CITY_DEFS.forEach((city, idx) => {
@@ -1450,6 +1641,73 @@ export function createWorld(T, scene, tex, models, isSoftwareGl) {
     if (city.id === 'bayside') {
       addBox(zObj.group, 134, 0.9, 134, stdMat(0xecd6a5, 0.92, 0.02), city.cx, 0.32, city.cz, false);
       addBox(zObj.group, 118, 0.2, 118, groundMat, city.cx, 0.72, city.cz, false);
+    }
+
+    // === BRING NEIGHBORING CITIES TO LIFE! (Sidewalk Pedestrians + Colorful Plaza Umbrellas!) ===
+    if (city.id !== 'timberpeak' && city.id !== 'nurburg') {
+      const shirtPool = [0xdc2626, 0x2563eb, 0x059669, 0xd97706, 0x7c3aed, 0xdb2777, 0x0d9488, 0xea580c, 0x4f46e5, 0x16a34a];
+      const pantPool = [0x1e293b, 0x334155, 0x3f3f46, 0x1e3a8a, 0x4b5563, 0x713f12];
+      const skinPool = [0xf1c27d, 0xe0ac69, 0xc68642, 0x8d5524, 0xf4d1ae];
+      const hairPool = [0x18181b, 0x3f2d22, 0x713f12, 0xb45309, 0x52525b];
+      const umbColors = [0xef4444, 0x0ea5e9, 0xf59e0b, 0x10b981, 0xec4899];
+
+      // Colorful Café/Market Umbrellas near city center plaza
+      for (const [ux, uz] of [[-13, -13], [13, 13]]) {
+        if (city.id === 'sports' && Math.hypot(ux, uz) < 30) continue;
+        if (city.id === 'skyport' && city.cx + ux > 258) continue;
+        addCyl(zObj.group, 0.06, 0.08, 2.35, 6, poleMat, city.cx + ux, yBase + 1.18, city.cz + uz, false);
+        const cone = new T.Mesh(new T.ConeGeometry(1.55, 0.65, 8), stdMat(umbColors[(idx + (ux > 0 ? 1 : 0)) % umbColors.length], 0.72, 0.06));
+        cone.position.set(city.cx + ux, yBase + 2.45, city.cz + uz);
+        zObj.group.add(cone);
+        zObj.colliders.push({ minX: city.cx + ux - 0.55, maxX: city.cx + ux + 0.55, minZ: city.cz + uz - 0.55, maxZ: city.cz + uz + 0.55 });
+      }
+
+      // 4 Lively Strolling Residents per Neighboring City (varied outfits + purposeful square loop!)
+      const pedCount = (city.id === 'emerald' || city.id === 'sports' || city.id === 'sunvale' || city.id === 'silverlake') ? 5 : 3;
+      const walkRadius = city.id === 'sports' ? 46 : 34;
+      for (let pi = 0; pi < pedCount; pi++) {
+        const seed = idx * 17 + pi * 5;
+        const ang0 = (pi / pedCount) * Math.PI * 2;
+        const px = city.cx + Math.cos(ang0) * 14;
+        const pz = city.cz + Math.sin(ang0) * 14;
+        const ch = createCharacter({
+          gender: seed % 2 === 0 ? 'female' : 'male',
+          shirt: shirtPool[seed % shirtPool.length],
+          pants: pantPool[(seed + 2) % pantPool.length],
+          skin: skinPool[(seed + 1) % skinPool.length],
+          hair: hairPool[(seed + 3) % hairPool.length],
+          cap: seed % 5 === 0 ? shirtPool[(seed + 4) % shirtPool.length] : null,
+          backpack: seed % 4 === 0,
+        });
+        ch.group.position.set(px, yBase, pz);
+        zObj.group.add(ch.group);
+        const wps = [
+          { x: city.cx - walkRadius * 0.35, z: city.cz - walkRadius * 0.35 },
+          { x: city.cx + walkRadius * 0.35, z: city.cz - walkRadius * 0.35 },
+          { x: city.cx + walkRadius * 0.35, z: city.cz + walkRadius * 0.35 },
+          { x: city.cx - walkRadius * 0.35, z: city.cz + walkRadius * 0.35 },
+        ];
+        cityPeds.push({
+          ...ch,
+          name: `${city.name} Resident`,
+          cityId: city.id,
+          x: px,
+          z: pz,
+          y: yBase,
+          homeX: px,
+          homeZ: pz,
+          heading: ang0,
+          wps,
+          wpIdx: (pi + 1) % wps.length,
+          pauseTimer: (pi % 2) * 1.4,
+          hp: 100,
+          dead: false,
+          knockTimer: 0,
+          respawnTimer: 0,
+          hitCd: 0,
+          voiceCd: 0,
+        });
+      }
     }
   });
 
@@ -1723,39 +1981,120 @@ export function createWorld(T, scene, tex, models, isSoftwareGl) {
     });
   }
 
-  // Capital Showcase Fleet — ALL player/civilian cars tuned for 250-300 KM/H (display = speed * 4.2)!
-  spawnDrivableCar({ color: 0x3b4d3b, variant: 'g6x6', name: 'Mercedes G63 AMG 6x6', maxSpeed: 62 }, -9.5, 6.8, Math.PI / 2);
-  spawnDrivableCar({ color: 0xf8fafc, variant: 'koenigsegg', name: 'Koenigsegg Jesko', maxSpeed: 71 }, -9.5, -13.5, Math.PI / 2);
-  spawnDrivableCar({ color: 0xf97316, variant: 'mclaren', name: 'McLaren 720S', maxSpeed: 69 }, -28, 7.5, -Math.PI / 2);
-  spawnDrivableCar({ color: 0xfacc15, variant: 'taxi', name: 'Metro Cab #07', maxSpeed: 61 }, 8.5, 9.5, 0);
-  spawnDrivableCar({ color: 0xd97706, variant: 'jeep', name: 'Trailblazer Jeep', maxSpeed: 60 }, 9.5, -11.5, -Math.PI / 2);
-  spawnDrivableCar({ color: 0x1e293b, variant: 'suv', name: 'Apex Luxury SUV', maxSpeed: 63 }, 28, -9.5, 0);
-  spawnDrivableCar({ color: 0x0284c7, variant: 'monster', name: 'Colossus Monster Truck', maxSpeed: 60 }, -8.5, -42, Math.PI);
-  spawnDrivableCar({ color: 0xef4444, variant: 'monster', name: 'Titan Crusher Monster', maxSpeed: 60 }, 24, -108, 0);
-  spawnDrivableCar({ color: 0xf97316, variant: 'monster', name: 'Magma 4x4 Monster', maxSpeed: 60 }, -340, 120, Math.PI / 2);
-  spawnDrivableCar({ color: 0x22c55e, variant: 'monster', name: 'Emerald Beast Monster', maxSpeed: 60 }, 28, 196, 0);
-  spawnDrivableCar({ color: 0xa855f7, variant: 'monster', name: 'Apex Stomper Monster', maxSpeed: 60 }, 310, -340, Math.PI);
-  spawnDrivableCar({ color: 0x2563eb, variant: 'sedan', name: 'Urban Cruiser Sedan', maxSpeed: 61 }, 42, 6.5, -Math.PI / 2);
-  spawnDrivableCar({ color: 0xdc2626, variant: 'f1', name: 'Formula 1 GP Racer', maxSpeed: 71.5 }, -156, 12, 0);
+  // Capital Showcase Fleet — Supercars reach ~400 KM/H (display = speed * 4.2)!
+  spawnDrivableCar({ color: 0x3b4d3b, variant: 'g6x6', name: 'Mercedes G63 AMG 6x6', maxSpeed: 66 }, -9.5, 6.8, Math.PI / 2);
+  spawnDrivableCar({ color: 0xf8fafc, variant: 'koenigsegg', name: 'Koenigsegg Jesko', maxSpeed: 99 }, -9.5, -13.5, Math.PI / 2);
+  spawnDrivableCar({ color: 0xf97316, variant: 'mclaren', name: 'McLaren 720S', maxSpeed: 94 }, -28, 7.5, -Math.PI / 2);
+  spawnDrivableCar({ color: 0xfacc15, variant: 'taxi', name: 'Metro Cab #07', maxSpeed: 62 }, 8.5, 9.5, 0);
+  spawnDrivableCar({ color: 0xd97706, variant: 'jeep', name: 'Trailblazer Jeep', maxSpeed: 61 }, 9.5, -11.5, -Math.PI / 2);
+  spawnDrivableCar({ color: 0x1e293b, variant: 'suv', name: 'Apex Luxury SUV', maxSpeed: 68 }, 28, -9.5, 0);
+  spawnDrivableCar({ color: 0x0284c7, variant: 'monster', name: 'Colossus Monster Truck', maxSpeed: 58 }, -8.5, -42, Math.PI);
+  spawnDrivableCar({ color: 0xef4444, variant: 'monster', name: 'Titan Crusher Monster', maxSpeed: 58 }, 24, -108, 0);
+  spawnDrivableCar({ color: 0xf97316, variant: 'monster', name: 'Magma 4x4 Monster', maxSpeed: 58 }, -340, 120, Math.PI / 2);
+  spawnDrivableCar({ color: 0x22c55e, variant: 'monster', name: 'Emerald Beast Monster', maxSpeed: 58 }, 28, 196, 0);
+  spawnDrivableCar({ color: 0xa855f7, variant: 'monster', name: 'Apex Stomper Monster', maxSpeed: 58 }, 310, -340, Math.PI);
+  spawnDrivableCar({ color: 0x2563eb, variant: 'sedan', name: 'Urban Cruiser Sedan', maxSpeed: 64 }, 42, 6.5, -Math.PI / 2);
+  spawnDrivableCar({ color: 0xdc2626, variant: 'f1', name: 'Formula 1 GP Racer', maxSpeed: 97 }, -156, 12, 0);
   // Go-Karts parked in Apex Karting Arena pit lane (-118, 108)!
-  spawnDrivableCar({ color: 0xef4444, variant: 'kart', name: 'Apex Turbo Go-Kart #1', maxSpeed: 60 }, -112, 126, Math.PI / 2);
-  spawnDrivableCar({ color: 0x22c55e, variant: 'kart', name: 'Emerald Pro Go-Kart #2', maxSpeed: 60 }, -106, 126, Math.PI / 2);
+  spawnDrivableCar({ color: 0xef4444, variant: 'kart', name: 'Apex Turbo Go-Kart #1', maxSpeed: 58 }, -112, 126, Math.PI / 2);
+  spawnDrivableCar({ color: 0x22c55e, variant: 'kart', name: 'Emerald Pro Go-Kart #2', maxSpeed: 58 }, -106, 126, Math.PI / 2);
   // Drivable City Transit Bus
-  spawnDrivableCar({ color: 0x0284c7, variant: 'bus', name: 'MetroBus #01 Coach', maxSpeed: 60 }, 28, 8.5, 0);
+  spawnDrivableCar({ color: 0x0284c7, variant: 'bus', name: 'MetroBus #01 Coach', maxSpeed: 56 }, 28, 8.5, 0);
   // Extra cars outside cities + 2 Parked Police Cruisers at HQ
-  spawnDrivableCar({ color: 0x10b981, variant: 'jeep', name: 'Canyon Jeep 4x4', maxSpeed: 60 }, -495, 240, 0);
-  spawnDrivableCar({ color: 0xef4444, variant: 'mclaren', name: 'Sunvale McLaren', maxSpeed: 69 }, 460, 232, Math.PI / 2);
-  spawnDrivableCar({ color: 0x0f172a, variant: 'police', name: 'Novaterra Police Interceptor', maxSpeed: 58 }, 46, 124, Math.PI);
-  spawnDrivableCar({ color: 0x0f172a, variant: 'police', name: 'Novaterra Police Unit #02', maxSpeed: 58 }, 70, 124, Math.PI);
+  spawnDrivableCar({ color: 0x10b981, variant: 'jeep', name: 'Canyon Jeep 4x4', maxSpeed: 61 }, -495, 240, 0);
+  spawnDrivableCar({ color: 0xef4444, variant: 'mclaren', name: 'Sunvale McLaren', maxSpeed: 94 }, 460, 232, Math.PI / 2);
+  spawnDrivableCar({ color: 0x0f172a, variant: 'police', name: 'Novaterra Police Interceptor', maxSpeed: 64 }, 46, 124, Math.PI);
+  spawnDrivableCar({ color: 0x0f172a, variant: 'police', name: 'Novaterra Police Unit #02', maxSpeed: 64 }, 70, 124, Math.PI);
 
   // === LAMBORGHINI AUTOMOBILI SHOWROOM (Walk in & steal a Lambo!) ===
   const lamboShowroom = createShowroom({ x: -82, z: -26, rotY: 0 });
   scene.add(lamboShowroom.group);
   lamboShowroom.colliders.forEach((c) => globalColliders.push(c));
-  spawnDrivableCar({ color: 0x84cc16, variant: 'lamborghini', name: 'Lamborghini Huracán Evo', maxSpeed: 72 }, -86.5, -26, 0.25);
-  spawnDrivableCar({ color: 0xfacc15, variant: 'lamborghini', name: 'Lamborghini Aventador SVJ', maxSpeed: 74 }, -77.5, -26, -0.25);
+  spawnDrivableCar({ color: 0x84cc16, variant: 'lamborghini', name: 'Lamborghini Huracán Evo', maxSpeed: 93 }, -86.5, -26, 0.25);
+  spawnDrivableCar({ color: 0xfacc15, variant: 'lamborghini', name: 'Lamborghini Aventador SVJ', maxSpeed: 96 }, -77.5, -26, -0.25);
   cars[cars.length - 2].showroomCar = true;
   cars[cars.length - 1].showroomCar = true;
+
+  // === DENSER CITY & SUBURBAN ROADSIDE ENVIRONMENT (planters, bollards, hedges & parked street props — lanes stay open!) ===
+  const mBollard = new T.MeshStandardMaterial({ color: 0x334155, roughness: 0.55, metalness: 0.45 });
+  const mPlanterBox = new T.MeshStandardMaterial({ color: 0x6b5b4f, roughness: 0.85, metalness: 0.05 });
+  const mHedge = new T.MeshStandardMaterial({ color: 0x2d6a3e, roughness: 0.9, metalness: 0.02 });
+  const mAccentBand = new T.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.5, metalness: 0.1 });
+  const gBollard = new T.CylinderGeometry(0.16, 0.2, 1.0, 8);
+  const gPlanter = new T.BoxGeometry(2.2, 0.65, 1.0);
+  const gHedge = new T.BoxGeometry(2.0, 0.72, 0.85);
+  const gBand = new T.CylinderGeometry(0.17, 0.17, 0.16, 8);
+  const suburbPropMatrices = { bollard: [], band: [], planter: [], hedge: [] };
+  const addSuburbObstacle = (kind, ox, oz, rotY = 0) => {
+    const oy = getTerrainHeight(ox, oz);
+    if (oy < 0.05 && Math.hypot(ox - 180, oz - 10) < 90) return;
+    if (Math.hypot(ox + 18, oz + 12) < 9.5) return; // keep Home Villa porch clear
+    const m4 = new T.Matrix4().compose(
+      new T.Vector3(ox, oy + (kind === 'bollard' ? 0.5 : kind === 'planter' ? 0.32 : 0.95), oz),
+      new T.Quaternion().setFromEuler(new T.Euler(0, rotY, 0)),
+      new T.Vector3(1, 1, 1)
+    );
+    if (kind === 'bollard') {
+      suburbPropMatrices.bollard.push(m4);
+      suburbPropMatrices.band.push(new T.Matrix4().makeTranslation(ox, oy + 0.82, oz));
+      globalColliders.push({ minX: ox - 0.35, maxX: ox + 0.35, minZ: oz - 0.35, maxZ: oz + 0.35 });
+    } else {
+      suburbPropMatrices.planter.push(m4);
+      const hm4 = new T.Matrix4().compose(
+        new T.Vector3(ox, oy + 0.96, oz),
+        new T.Quaternion().setFromEuler(new T.Euler(0, rotY, 0)),
+        new T.Vector3(1, 1, 1)
+      );
+      suburbPropMatrices.hedge.push(hm4);
+      const hw = Math.abs(Math.sin(rotY)) > 0.7 ? 0.65 : 1.25;
+      const hd = Math.abs(Math.sin(rotY)) > 0.7 ? 1.25 : 0.65;
+      globalColliders.push({ minX: ox - hw, maxX: ox + hw, minZ: oz - hd, maxZ: oz + hd });
+    }
+  };
+  // Capital avenue curbs & suburban approach boulevards (offset outside road lanes!)
+  for (let d = -140; d <= 140; d += 22) {
+    if (Math.abs(d) < 16 || (d > 68 && d < 120)) continue;
+    addSuburbObstacle(Math.abs(d) % 44 === 0 ? 'planter' : 'bollard', d, 11.2, 0);
+    addSuburbObstacle(Math.abs(d) % 44 === 0 ? 'planter' : 'bollard', d, -11.2, 0);
+  }
+  for (let d = 18; d <= 155; d += 24) {
+    addSuburbObstacle('planter', 11.4, d, Math.PI / 2);
+    addSuburbObstacle('bollard', -11.4, d, Math.PI / 2);
+  }
+  // West & North highway suburban hedges & roadside trees (between Capital & neighbor cities)
+  for (let hx = -440; hx <= -110; hx += 46) {
+    addSuburbObstacle('planter', hx, -13.5, 0);
+    addSuburbObstacle('bollard', hx + 18, 13.5, 0);
+    addVoxelTree(hx + 22, -21, hx % 2 === 0 ? 'oak' : 'pine', 1.05, zoneById.nurburg);
+    addVoxelTree(hx - 12, 21, 'oak', 0.98, zoneById.nurburg);
+  }
+  for (let hz = 155; hz <= 460; hz += 48) {
+    addSuburbObstacle('planter', -14.2, hz, Math.PI / 2);
+    addSuburbObstacle('bollard', 14.2, hz + 16, Math.PI / 2);
+    addVoxelTree(-22, hz + 20, 'oak', 1.0, zoneById.silverlake);
+    addVoxelTree(22, hz - 14, 'pine', 1.08, zoneById.silverlake);
+  }
+  // East suburban roadside greenery & bollards (away from ocean channel)
+  for (let hx = 140; hx <= 420; hx += 56) {
+    addVoxelTree(hx, 238, 'oak', 1.02, zoneById.sunvale);
+    addSuburbObstacle('bollard', hx + 14, 212, 0);
+  }
+  // Render ALL suburban roadside props in just 4 InstancedMesh draw calls total!
+  const mountInstanced = (geo, mat, mats) => {
+    if (!mats.length) return;
+    const im = new T.InstancedMesh(geo, mat, mats.length);
+    for (let i = 0; i < mats.length; i++) im.setMatrixAt(i, mats[i]);
+    im.instanceMatrix.needsUpdate = true;
+    if (typeof im.computeBoundingSphere === 'function') im.computeBoundingSphere();
+    else im.frustumCulled = false;
+    im.castShadow = false;
+    im.receiveShadow = false;
+    scene.add(im);
+  };
+  mountInstanced(gBollard, mBollard, suburbPropMatrices.bollard);
+  mountInstanced(gBand, mAccentBand, suburbPropMatrices.band);
+  mountInstanced(gPlanter, mPlanterBox, suburbPropMatrices.planter);
+  mountInstanced(gHedge, mHedge, suburbPropMatrices.hedge);
 
   // === NOVAFREIGHT LOGISTICS DEPOT & DRIVABLE/AI HEAVY TRUCKS (Fuel Tankers & Log Haulers!) ===
   const logisticsDepot = createCivicLandmark({ kind: 'logistics', x: -165, z: -125, rotY: Math.PI / 2, label: 'NOVAFREIGHT DEPOT' });
@@ -2111,7 +2450,7 @@ export function createWorld(T, scene, tex, models, isSoftwareGl) {
   const policePatrols = patrolSeeds.map((p, i) => {
     const cDef = CITY_DEFS.find((c) => c.id === p.cityId) || CITY_DEFS[0];
     const roadWps = makeCityRoadLoop(cDef.id, cDef.cx, cDef.cz);
-    const car = createCar({ color: 0x0f172a, variant: 'police', name: `${cDef.name} Patrol #${i + 1}`, maxSpeed: 54 + (i % 3) * 2 });
+    const car = createCar({ color: 0x0f172a, variant: 'police', name: `${cDef.name} Patrol #${i + 1}`, maxSpeed: 60 + (i % 3) * 2.5 });
     const py = p.cityId === 'emerald' ? 0.78 : 0;
     car.group.position.set(p.x, py, p.z);
     car.group.rotation.y = p.heading;
@@ -2476,10 +2815,28 @@ export function createWorld(T, scene, tex, models, isSoftwareGl) {
     { type: 'human', gender: 'male', x: 28, z: -24, shirt: 0x6366f1, hair: 0x1e1b18, name: 'Leo', role: 'Auto Designer' },
     { type: 'human', gender: 'female', x: -28, z: 24, shirt: 0x22c55e, hair: 0x3b2820, name: 'Mia', role: 'Coastal Skipper' },
   ];
+  const npcPantsPool = [0x1e293b, 0x334155, 0x1e3a8a, 0x3f3f46, 0x57534e, 0x713f12, 0x4b5563, 0x312e81];
+  const npcSkinPool = [0xf1c27d, 0xe0ac69, 0xc68642, 0x8d5524, 0xf5d0b5];
+  const npcCapPool = [0xef4444, 0x0ea5e9, 0xf59e0b, 0x10b981, 0x1e293b];
+  // Purposeful Capital sidewalk destinations (plaza, shops, bus stops, park, city hall, cinema)
+  const capWaypoints = [
+    { x: -12, z: -8 }, { x: 12, z: -8 }, { x: 26, z: -8 },
+    { x: 26, z: 12 }, { x: 14, z: 24 }, { x: -12, z: 24 },
+    { x: -26, z: 12 }, { x: -26, z: -8 }, { x: 12, z: -26 },
+    { x: -12, z: -26 }, { x: -14, z: 42 }, { x: 14, z: 42 },
+  ];
   npcDefs.forEach((d, idx) => {
     const ch = d.type === 'robot'
       ? createRobot({ color: d.color, accent: d.accent, role: 'civic' })
-      : createCharacter({ gender: d.gender, shirt: d.shirt, hair: d.hair, backpack: idx % 4 === 0 });
+      : createCharacter({
+        gender: d.gender,
+        shirt: d.shirt,
+        pants: npcPantsPool[idx % npcPantsPool.length],
+        skin: npcSkinPool[(idx * 3) % npcSkinPool.length],
+        hair: d.hair,
+        cap: d.gender === 'male' && idx % 3 === 1 ? npcCapPool[idx % npcCapPool.length] : null,
+        backpack: idx % 4 === 0,
+      });
     ch.group.position.set(d.x, 0, d.z);
     scene.add(ch.group);
     npcs.push({
@@ -2495,6 +2852,8 @@ export function createWorld(T, scene, tex, models, isSoftwareGl) {
       vz: 0,
       heading: idx * 1.1,
       walkAngle: idx * 1.4,
+      targetWpIdx: (idx * 2) % capWaypoints.length,
+      pauseTimer: (idx % 4) * 1.1,
       turnTimer: 1 + (idx % 3),
       dodging: false,
       friendship: 0,
@@ -2817,6 +3176,8 @@ export function createWorld(T, scene, tex, models, isSoftwareGl) {
     const hazardBlink = Math.sin(elapsed * 8.0) > 0;
     for (const c of cars) {
       if (c.hitCd > 0) c.hitCd = Math.max(0, c.hitCd - 0.016);
+      const distSq = (c.x - camCenterX) * (c.x - camCenterX) + (c.z - camCenterZ) * (c.z - camCenterZ);
+      if (distSq > 260 * 260 && !c.occupied && !c.wrecked) continue;
       if (c.wrecked) {
         c.headlightMatL.emissiveIntensity = 0;
         c.headlightMatR.emissiveIntensity = 0;
@@ -2826,14 +3187,13 @@ export function createWorld(T, scene, tex, models, isSoftwareGl) {
         if (c.tailGlowL) c.tailGlowL.material.opacity = hazardBlink ? 0.52 : 0.06;
         if (c.tailGlowR) c.tailGlowR.material.opacity = hazardBlink ? 0.52 : 0.06;
         if (c.hazardMat) c.hazardMat.emissiveIntensity = hazardBlink ? 2.2 : 0.05;
-        if (Math.random() < 0.22 && Math.hypot(c.x - camCenterX, c.z - camCenterZ) < 120) {
+        if (Math.random() < 0.22 && distSq < 120 * 120) {
           const sy = Math.sin(c.heading);
           const cy = Math.cos(c.heading);
           spawnParticle(c.x + sy * 1.5, c.y + 0.95, c.z + cy * 1.5, (Math.random() - 0.5) * 0.4, 1.55, (Math.random() - 0.5) * 0.4, 0x26292e, 0.85, 0.88);
         }
       } else {
         if (c.hazardMat) c.hazardMat.emissiveIntensity = 0;
-        // Daytime headlights MUST stay OFF unless player manually presses L (or parked AI auto-off)!
         const lightsOn = c.occupied ? !!c.lightsOn : (!!c.lightsOn && lampOn > 0.25);
         const hlInt = lightsOn ? (1.1 + lampOn * 1.1) : 0;
         const haloOp = lightsOn ? (0.28 + lampOn * 0.42) : 0;
@@ -2912,7 +3272,10 @@ export function createWorld(T, scene, tex, models, isSoftwareGl) {
 
   const _activeVehicles = [];
 
-  function updateTrafficAndPedestrians(dt, elapsed, playerCar, raceActive) {
+  let playerFocusRef = { x: 0, z: 0 };
+  function updateTrafficAndPedestrians(dt, elapsed, playerCar, raceActive, focusX = 0, focusZ = 0) {
+    playerFocusRef.x = focusX;
+    playerFocusRef.z = focusZ;
     trafficPhase = (trafficPhase + dt) % 10;
     const nsGreen = trafficPhase < 4;
     const nsYellow = trafficPhase >= 4 && trafficPhase < 5;
@@ -3187,21 +3550,35 @@ export function createWorld(T, scene, tex, models, isSoftwareGl) {
       }
 
       n.dodging = panic;
-      const moveSpeed = panic ? 5.6 : 1.5;
+      const moveSpeed = panic ? 5.6 : 1.75;
+      let isPausing = false;
       if (panic) {
+        n.pauseTimer = 0;
         const dl = Math.hypot(dodgeX, dodgeZ) || 1;
         n.vx = (dodgeX / dl) * moveSpeed;
         n.vz = (dodgeZ / dl) * moveSpeed;
         n.heading = Math.atan2(n.vx, n.vz);
+      } else if (n.pauseTimer > 0) {
+        // Natural human pause: stand calmly looking around / checking surroundings instead of robot-spinning!
+        isPausing = true;
+        n.pauseTimer -= dt;
+        n.vx = 0;
+        n.vz = 0;
+        n.heading += Math.sin(elapsed * 0.8 + n.homeX) * 0.15 * dt;
       } else {
-        n.turnTimer -= dt;
-        if (n.turnTimer <= 0) {
-          n.turnTimer = 2.5 + Math.random() * 3.0;
-          const hdx = n.homeX - n.x;
-          const hdz = n.homeZ - n.z;
-          if (Math.hypot(hdx, hdz) > 10) n.walkAngle = Math.atan2(hdx, hdz) + (Math.random() - 0.5) * 0.8;
-          else n.walkAngle += (Math.random() - 0.5) * 1.8;
+        const wp = capWaypoints[n.targetWpIdx % capWaypoints.length];
+        const wdx = wp.x - n.x;
+        const wdz = wp.z - n.z;
+        const wDist = Math.hypot(wdx, wdz);
+        if (wDist < 2.2) {
+          n.targetWpIdx = (n.targetWpIdx + 1 + Math.floor(Math.random() * 2)) % capWaypoints.length;
+          n.pauseTimer = 1.6 + Math.random() * 3.0;
         }
+        const goalAng = Math.atan2(wdx, wdz);
+        let diff = goalAng - n.walkAngle;
+        while (diff > Math.PI) diff -= Math.PI * 2;
+        while (diff < -Math.PI) diff += Math.PI * 2;
+        n.walkAngle += Math.max(-2.6 * dt, Math.min(2.6 * dt, diff));
         n.vx = Math.sin(n.walkAngle) * moveSpeed;
         n.vz = Math.cos(n.walkAngle) * moveSpeed;
         n.heading = n.walkAngle;
@@ -3263,18 +3640,97 @@ export function createWorld(T, scene, tex, models, isSoftwareGl) {
 
       n.group.position.set(n.x, panic ? Math.abs(Math.sin(elapsed * 14)) * 0.08 : 0, n.z);
       n.group.rotation.set(0, n.heading, 0);
-      const strideSpeed = panic ? 14 : 7.0;
-      const amp = panic ? 0.62 : 0.36;
-      const sw = Math.sin(elapsed * strideSpeed + n.homeX) * amp;
-      n.ll.rotation.x = sw;
-      n.lr.rotation.x = -sw;
-      if (panic) {
-        n.al.rotation.x = -1.6 + sw * 0.25;
-        n.ar.rotation.x = -1.6 - sw * 0.25;
+      if (isPausing) {
+        n.ll.rotation.x = T.MathUtils.damp(n.ll.rotation.x, 0, 8, dt);
+        n.lr.rotation.x = T.MathUtils.damp(n.lr.rotation.x, 0, 8, dt);
+        n.al.rotation.x = T.MathUtils.damp(n.al.rotation.x, -0.18 + Math.sin(elapsed * 1.5 + n.homeX) * 0.05, 6, dt);
+        n.ar.rotation.x = T.MathUtils.damp(n.ar.rotation.x, -0.35 + Math.cos(elapsed * 1.2 + n.homeZ) * 0.08, 6, dt);
       } else {
-        n.al.rotation.x = -sw * 0.55;
-        n.ar.rotation.x = sw * 0.55;
+        const strideSpeed = panic ? 14 : 7.4;
+        const amp = panic ? 0.62 : 0.38;
+        const sw = Math.sin(elapsed * strideSpeed + n.homeX) * amp;
+        n.ll.rotation.x = sw;
+        n.lr.rotation.x = -sw;
+        if (panic) {
+          n.al.rotation.x = -1.6 + sw * 0.25;
+          n.ar.rotation.x = -1.6 - sw * 0.25;
+        } else {
+          n.al.rotation.x = -sw * 0.58;
+          n.ar.rotation.x = sw * 0.58;
+        }
       }
+    }
+
+    // Solid Pedestrian-vs-Pedestrian separation so people never clip through each other!
+    for (let i = 0; i < npcs.length; i++) {
+      const a = npcs[i];
+      if (a.dead || a.knockTimer > 0) continue;
+      for (let j = i + 1; j < npcs.length; j++) {
+        const b = npcs[j];
+        if (b.dead || b.knockTimer > 0) continue;
+        const dx = b.x - a.x;
+        const dz = b.z - a.z;
+        const d = Math.hypot(dx, dz);
+        if (d > 0.01 && d < 0.78) {
+          const push = (0.78 - d) * 0.5;
+          const nx = dx / d;
+          const nz = dz / d;
+          a.x -= nx * push; a.z -= nz * push;
+          b.x += nx * push; b.z += nz * push;
+        }
+      }
+    }
+
+    // Animate Neighboring City Residents along their purposeful city-block routes (distance-culled for high FPS!)
+    const focusRefX = playerCar ? playerCar.x : (playerFocusRef ? playerFocusRef.x : 0);
+    const focusRefZ = playerCar ? playerCar.z : (playerFocusRef ? playerFocusRef.z : 0);
+    for (const cp of cityPeds) {
+      if (cp.hitCd > 0) cp.hitCd = Math.max(0, cp.hitCd - dt);
+      const dxC = cp.x - focusRefX;
+      const dzC = cp.z - focusRefZ;
+      if (dxC * dxC + dzC * dzC > 220 * 220) continue;
+      if (cp.dead) {
+        cp.group.rotation.x = -Math.PI / 2;
+        cp.group.position.y = cp.y + 0.24;
+        cp.respawnTimer -= dt;
+        if (cp.respawnTimer <= 0) {
+          cp.dead = false; cp.hp = 100; cp.x = cp.homeX; cp.z = cp.homeZ;
+          cp.group.rotation.set(0, cp.heading, 0);
+          cp.group.position.set(cp.x, cp.y, cp.z);
+        }
+        continue;
+      }
+      if (cp.knockTimer > 0) {
+        cp.knockTimer -= dt;
+        cp.group.rotation.x = -Math.PI / 2;
+        cp.group.position.y = cp.y + 0.24;
+        if (cp.knockTimer <= 0) cp.group.rotation.x = 0;
+        continue;
+      }
+      if (cp.pauseTimer > 0) {
+        cp.pauseTimer -= dt;
+        cp.ll.rotation.x = 0; cp.lr.rotation.x = 0;
+        cp.al.rotation.x = -0.15; cp.ar.rotation.x = -0.25;
+        continue;
+      }
+      const wp = cp.wps[cp.wpIdx % cp.wps.length];
+      const dx = wp.x - cp.x;
+      const dz = wp.z - cp.z;
+      const dist = Math.hypot(dx, dz);
+      if (dist < 1.6) {
+        cp.wpIdx = (cp.wpIdx + 1) % cp.wps.length;
+        cp.pauseTimer = 1.4 + Math.random() * 2.2;
+      } else {
+        const sp = 1.65;
+        cp.x += (dx / dist) * sp * dt;
+        cp.z += (dz / dist) * sp * dt;
+        cp.heading = Math.atan2(dx, dz);
+      }
+      cp.group.position.set(cp.x, cp.y, cp.z);
+      cp.group.rotation.set(0, cp.heading, 0);
+      const sw = Math.sin(elapsed * 7.0 + cp.homeX) * 0.35;
+      cp.ll.rotation.x = sw; cp.lr.rotation.x = -sw;
+      cp.al.rotation.x = -sw * 0.55; cp.ar.rotation.x = sw * 0.55;
     }
 
     for (const p of particles) {
@@ -3304,6 +3760,10 @@ export function createWorld(T, scene, tex, models, isSoftwareGl) {
     interiors,
     animatedDoors,
     elevatorSystem,
+    elevators,
+    novaTower,
+    burjTower,
+    cityPeds,
     borderGates,
     busStopSpots,
     resourceNodes,

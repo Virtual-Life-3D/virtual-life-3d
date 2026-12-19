@@ -1358,8 +1358,18 @@ body > canvas {
   color: #fecaca;
 }
 
+.radio-off-btn {
+  border-color: rgba(248, 113, 113, 0.55) !important;
+  color: #fecaca !important;
+  background: rgba(127, 29, 29, 0.45) !important;
+}
+
+.radio-off-btn.is-off {
+  opacity: 0.55;
+}
+
 .court-modal-top {
-  z-index: 120 !important;
+  z-index: 9999 !important;
   pointer-events: auto !important;
 }
 
@@ -1459,9 +1469,12 @@ body > canvas {
 }
 
 .court-actions button {
+  position: relative;
+  z-index: 10;
   flex: 1 1 180px;
   cursor: pointer;
-  pointer-events: auto;
+  pointer-events: auto !important;
+  touch-action: manipulation;
 }
 
 @media (max-height: 760px) and (min-width: 761px) {
@@ -1513,4 +1526,78 @@ body > canvas {
     width: 220px;
     height: 220px;
   }
+}
+
+/* === Multi-Floor Elevator Panel & Unarmed Punch Button === */
+.elev-card {
+  width: min(360px, 92vw);
+  background: linear-gradient(155deg, rgba(15, 23, 42, 0.96), rgba(30, 41, 59, 0.96));
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  border-radius: 16px;
+  padding: 16px;
+  box-shadow: 0 24px 55px rgba(0, 0, 0, 0.55);
+  color: #f8fafc;
+}
+.elev-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+  padding-bottom: 10px;
+  margin-bottom: 10px;
+}
+.elev-head small {
+  color: #38bdf8;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.9px;
+}
+.elev-head h3 {
+  margin: 2px 0 0 0;
+  font-size: 16px;
+}
+.elev-current {
+  text-align: center;
+  background: rgba(2, 132, 199, 0.18);
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  color: #7dd3fc;
+  border-radius: 8px;
+  padding: 6px 10px;
+  font-size: 12.5px;
+  font-weight: 700;
+  margin-bottom: 12px;
+}
+.elev-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+  max-height: 280px;
+  overflow-y: auto;
+}
+.elev-floor-btn {
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: linear-gradient(180deg, #1e293b, #0f172a);
+  color: #f1f5f9;
+  border-radius: 10px;
+  padding: 11px 10px;
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: transform 0.12s, border-color 0.12s, background 0.12s;
+}
+.elev-floor-btn:hover {
+  border-color: #38bdf8;
+  background: linear-gradient(180deg, #0284c7, #0369a1);
+  transform: translateY(-1px);
+}
+.elev-floor-btn.active {
+  border-color: #fbbf24;
+  background: linear-gradient(180deg, #d97706, #b45309);
+  color: #fffbeb;
+}
+.punch-btn {
+  background: linear-gradient(180deg, #f97316, #c2410c) !important;
+  border-color: rgba(253, 186, 116, 0.55) !important;
+  color: #fff !important;
 }

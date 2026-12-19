@@ -1,7 +1,7 @@
 import { createTextures } from './src/textures.js';
-import { SoundEngine } from './src/audio.js';
-import { createModelBuilders } from './src/models.js';
-import { createWorld } from './src/world.js';
+import { SoundEngine } from './src/audio.js?v=3';
+import { createModelBuilders } from './src/models.js?v=3';
+import { createWorld } from './src/world.js?v=4';
 
 (() => {
   'use strict';
@@ -33,7 +33,7 @@ import { createWorld } from './src/world.js';
       return false;
     }
   })();
-  renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 1.35));
+  renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 1.15));
   renderer.setSize(window.innerWidth, window.innerHeight);
   if ('outputColorSpace' in renderer && T.SRGBColorSpace) {
     renderer.outputColorSpace = T.SRGBColorSpace;
@@ -43,7 +43,9 @@ import { createWorld } from './src/world.js';
   renderer.toneMapping = T.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.08;
   renderer.shadowMap.enabled = !isSoftwareGl;
-  renderer.shadowMap.type = T.PCFSoftShadowMap;
+  renderer.shadowMap.type = T.PCFShadowMap;
+  renderer.shadowMap.autoUpdate = false;
+  renderer.shadowMap.needsUpdate = true;
   document.body.insertBefore(renderer.domElement, loading);
 
   renderer.domElement.addEventListener('webglcontextlost', (e) => {
@@ -147,9 +149,11 @@ import { createWorld } from './src/world.js';
     friends: [],
     girlfriendId: null,
     companionId: null,
-    timeHours: 9.25,
+    timeHours: (() => { const d = new Date(); return d.getHours() + d.getMinutes() / 60 + d.getSeconds() / 3600; })(),
+    timeOffsetHours: 0,
     totalHours: 9.25,
-    dayIndex: 0,
+    dayIndex: (new Date().getDay() + 6) % 7,
+    atHome: true,
     outfitIdx: 0,
     ownedOutfits: [0],
     gender: 'male',
@@ -188,13 +192,13 @@ import { createWorld } from './src/world.js';
     state.inPrison = false;
   } catch (_) {}
 
-  let adaptiveDprCap = 2.0;
+  let adaptiveDprCap = 1.5;
   function getTargetPixelRatio(q) {
     const raw = window.devicePixelRatio || 1;
     if (isSoftwareGl) return 1;
     if (q === 'smooth') return 1;
-    if (q === 'ultra') return Math.min(raw, 2, adaptiveDprCap);
-    return Math.min(raw, 1.35, adaptiveDprCap);
+    if (q === 'ultra') return Math.min(raw, 1.5, adaptiveDprCap);
+    return Math.min(raw, 1.15, adaptiveDprCap);
   }
 
   function applyGraphicsQuality(q) {
@@ -202,9 +206,10 @@ import { createWorld } from './src/world.js';
     renderer.setPixelRatio(getTargetPixelRatio(preset));
     const useShadows = !isSoftwareGl && preset !== 'smooth';
     renderer.shadowMap.enabled = useShadows;
+    renderer.shadowMap.autoUpdate = false;
     if (world.sunLight) {
       world.sunLight.castShadow = useShadows;
-      const sz = preset === 'ultra' ? 2048 : 1024;
+      const sz = preset === 'ultra' ? 1536 : 1024;
       if (world.sunLight.shadow.mapSize.width !== sz) {
         world.sunLight.shadow.mapSize.width = sz;
         world.sunLight.shadow.mapSize.height = sz;
@@ -213,9 +218,29 @@ import { createWorld } from './src/world.js';
           world.sunLight.shadow.map = null;
         }
       }
+      renderer.shadowMap.needsUpdate = useShadows;
     }
   }
   applyGraphicsQuality(state.quality);
+
+  // Sync clock to real-world local time on every load so day/night matches user's real clock
+  state.timeOffsetHours = 0;
+  function getLiveClockState() {
+    const now = new Date();
+    const baseHour = now.getHours() + now.getMinutes() / 60 + now.getSeconds() / 3600;
+    const rawTotal = baseHour + (Number(state.timeOffsetHours) || 0);
+    const wrapped = ((rawTotal % 24) + 24) % 24;
+    const dayShift = Math.floor(rawTotal / 24);
+    const realDay = (now.getDay() + 6) % 7; // 0 = Monday .. 6 = Sunday
+    const dayIdx = ((realDay + dayShift) % 7 + 7) % 7;
+    const hh = Math.floor(wrapped);
+    const mm = Math.floor((wrapped - hh) * 60);
+    const ss = Math.floor(((wrapped - hh) * 60 - mm) * 60);
+    return { hour: wrapped, dayIdx, label: `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}:${String(ss).padStart(2, '0')}` };
+  }
+  const initClk = getLiveClockState();
+  state.timeHours = initClk.hour;
+  state.dayIndex = initClk.dayIdx;
 
   const player = models.createCharacter({
     gender: state.gender,
@@ -225,12 +250,13 @@ import { createWorld } from './src/world.js';
     cap: OUTFITS[0].cap,
     backpack: true,
   });
-  player.x = -12;
-  player.z = 10;
+  // Always return automatically to Home Villa porch on rejoin after closing the game!
+  player.x = -18;
+  player.z = -12.0;
   player.y = 0;
   player.vy = 0;
   player.grounded = true;
-  player.heading = Math.PI * 0.75;
+  player.heading = 0;
   player.group.position.set(player.x, 0, player.z);
   scene.add(player.group);
   models.applyOutfit(player, OUTFITS[state.outfitIdx] || OUTFITS[0]);
@@ -267,12 +293,11 @@ import { createWorld } from './src/world.js';
   }
 
   function addGameHours(hours) {
-    state.totalHours = (state.totalHours || 0) + hours;
-    const total = state.timeHours + hours;
-    if (total >= 24) {
-      state.dayIndex = (state.dayIndex + Math.floor(total / 24)) % 7;
-    }
-    state.timeHours = total % 24;
+    state.timeOffsetHours = (Number(state.timeOffsetHours) || 0) + hours;
+    state.totalHours = (state.totalHours || 0) + Math.abs(hours);
+    const clk = getLiveClockState();
+    state.timeHours = clk.hour;
+    state.dayIndex = clk.dayIdx;
   }
 
   function getStoryQuestText() {
@@ -329,6 +354,7 @@ import { createWorld } from './src/world.js';
       : (['rpg7', 'homing'].includes(state.equippedItem) ? ` (${state.inv.rockets || 0} rockets)` : '');
     $('equipped-chip').textContent = eqMeta ? `Tool: ${eqMeta.name}${ammoTxt}` : 'Tool: None';
     $('btn-fire').classList.toggle('hidden', !isWeaponEquipped());
+    if ($('btn-punch')) $('btn-punch').classList.toggle('hidden', isWeaponEquipped());
 
     // Wanted HUD — Always show crisp 5-star badge prominently during dispatch & active chase!
     const wHud = $('wanted-hud');
@@ -404,10 +430,24 @@ import { createWorld } from './src/world.js';
     const stName = RADIO_STATIONS[state.radioStation] || 'Radio Off';
     $('car-radio-name').textContent = stName;
     $('radio-now-playing').textContent = stName;
+    if ($('btn-radio-off')) $('btn-radio-off').classList.toggle('is-off', state.radioStation === 0);
     document.querySelectorAll('[data-radio]').forEach((b) => {
       b.classList.toggle('active', Number(b.getAttribute('data-radio')) === state.radioStation);
     });
   }
+
+  let _lastHudUpdateMs = 0;
+  function updateHudThrottled() {
+    const now = performance.now();
+    if (now - _lastHudUpdateMs >= 160) {
+      _lastHudUpdateMs = now;
+      updateHud();
+    }
+  }
+  const _walkColliders = [];
+  let _lastClockLabel = '';
+  let _lastPeriodLabel = '';
+  let _lastDayLabel = '';
 
   function say(text) {
     toast.textContent = text;
@@ -419,6 +459,9 @@ import { createWorld } from './src/world.js';
   // Country-wide ground elevation including Harbor Bridge, Marina Pier, 5 Islands, 40F Skydeck & Flat Building Rooftops
   function surfaceHeightAt(x, z, includeSkydeck = false) {
     if (includeSkydeck) {
+      if (activeDeckBounds && x >= activeDeckBounds.minX - 0.8 && x <= activeDeckBounds.maxX + 0.8 && z >= activeDeckBounds.minZ - 0.8 && z <= activeDeckBounds.maxZ + 0.8) {
+        return activeDeckY;
+      }
       if (x >= -61 && x <= -42 && z >= -60 && z <= -44) return world.elevatorSystem.topY + 0.14;
       if (world.getRoofHeightAt) {
         const ry = world.getRoofHeightAt(x, z);
@@ -459,6 +502,65 @@ import { createWorld } from './src/world.js';
     return null;
   }
 
+  // Exact 3D rotated bounding-box ground clearance (prevents ANY flipped/rolling car from sinking underground!)
+  const _flipEuler = new T.Euler(0, 0, 0, 'YXZ');
+  const _flipQuat = new T.Quaternion();
+  const _flipMat = new T.Matrix4();
+  function getCarBoxHeight(car) {
+    if (car._boxMaxY) return car._boxMaxY;
+    const v = car.variant;
+    const h = v === 'monster' ? 3.25 : v === 'bus' ? 3.15 : (v === 'truck_fuel' || v === 'truck_log') ? 3.1
+      : v === 'g6x6' ? 2.38 : (v === 'suv' || v === 'jeep') ? 2.05
+      : (v === 'f1' || v === 'lamborghini' || v === 'koenigsegg' || v === 'mclaren') ? 1.24
+      : v === 'kart' ? 0.95 : 1.56;
+    car._boxMaxY = h;
+    return h;
+  }
+  function getCarFlipClearance(car, pitch, yaw, roll) {
+    _flipEuler.set(pitch, yaw, roll, 'YXZ');
+    _flipQuat.setFromEuler(_flipEuler);
+    _flipMat.makeRotationFromQuaternion(_flipQuat);
+    const el = _flipMat.elements; // column-major: row 1 (world Y) = el[1], el[5], el[9]
+    const ux = el[1], uy = el[5], uz = el[9];
+    const hW = car.halfW || 1.05;
+    const hL = car.halfL || 2.2;
+    const boxH = getCarBoxHeight(car);
+    const lowestLocalY = (ux >= 0 ? -hW : hW) * ux + (uy >= 0 ? 0 : boxH) * uy + (uz >= 0 ? -hL : hL) * uz;
+    return { lowestLocalY, ux, uy, uz, boxH };
+  }
+  function resetCarFlipState(car) {
+    car.flippedTimer = 0;
+    car.flipMode = null;
+    car.airPitch = 0;
+    car.airRoll = 0;
+    car.airYawSpin = 0;
+    car.airAngVelX = 0;
+    car.airAngVelZ = 0;
+    car.airAngVelY = 0;
+    car.bounceCount = 0;
+    car.group.rotation.x = 0;
+    car.group.rotation.z = 0;
+  }
+  function spawnLandingImpactFX(x, groundY, z, intensity) {
+    const count = Math.min(24, Math.max(10, Math.round(intensity * 1.4)));
+    for (let i = 0; i < count; i++) {
+      const ang = (i / count) * Math.PI * 2 + Math.random() * 0.4;
+      const spd = 2.6 + Math.random() * (4.2 + intensity * 0.35);
+      const col = i % 4 === 0 ? 0xfbbf24 : (i % 3 === 0 ? 0x4d7c3f : 0x7c5c3e);
+      world.spawnParticle(
+        x + Math.cos(ang) * 1.4,
+        groundY + 0.18,
+        z + Math.sin(ang) * 1.4,
+        Math.cos(ang) * spd,
+        1.6 + Math.random() * (2.2 + intensity * 0.18),
+        Math.sin(ang) * spd,
+        col,
+        0.48 + Math.random() * 0.32,
+        0.34 + Math.random() * 0.30
+      );
+    }
+  }
+
   // Runtime Mode State
   let activeCar = null;
   let activeBike = null;
@@ -486,6 +588,12 @@ import { createWorld } from './src/world.js';
   let civHitCounter = 0;
   let civHitResetTimer = 0;
   let elevatorRide = null; // { dir: 1 | -1 }
+  let activeElevator = null;
+  let activeDeckBounds = null;
+  let activeDeckY = 0;
+  let punchTimer = 0;
+  let punchSide = 1;
+  let punchCooldown = 0;
   let sittingState = null;
   let sleepAnimTimer = 0;
   let skydiving = false;
@@ -1194,7 +1302,89 @@ import { createWorld } from './src/world.js';
     $('inventory-modal').classList.add('hidden');
     $('airline-modal').classList.add('hidden');
     $('cityhall-modal').classList.add('hidden');
+    if ($('elevator-panel')) $('elevator-panel').classList.add('hidden');
     activeNpc = null;
+    activeElevator = null;
+  }
+
+  function openElevatorPanel(elevObj, curFloor = 1) {
+    if (!elevObj || !$('elevator-panel')) return;
+    closeAllModals();
+    activeElevator = elevObj;
+    $('elev-title').textContent = elevObj.name;
+    const matchFl = elevObj.floors.find((f) => f.floor === curFloor) || elevObj.floors[0];
+    $('elev-current').textContent = `Current: ${matchFl.label}`;
+    const grid = $('elev-floor-grid');
+    grid.innerHTML = '';
+    elevObj.floors.forEach((fl) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `elev-floor-btn${fl.floor === curFloor ? ' active' : ''}`;
+      btn.textContent = fl.label;
+      btn.onclick = () => {
+        unlockAudioOnce();
+        goToElevatorFloor(elevObj, fl);
+      };
+      grid.appendChild(btn);
+    });
+    $('elevator-panel').classList.remove('hidden');
+  }
+
+  function goToElevatorFloor(elevObj, fl) {
+    if (!elevObj || !fl) return;
+    sound.playElevator();
+    if ($('elevator-panel')) $('elevator-panel').classList.add('hidden');
+    activeElevator = null;
+    activeInterior = null;
+    if (fl.isGround) {
+      activeDeckBounds = null;
+      activeDeckY = 0;
+      player.x = elevObj.groundX;
+      player.z = elevObj.groundZ;
+      player.y = elevObj.groundY;
+      say(`${elevObj.name} — Arrived at Ground Lobby!`);
+    } else if (fl.isDeck) {
+      const h = fl.half || 5.0;
+      activeDeckBounds = { minX: elevObj.topX - h, maxX: elevObj.topX + h, minZ: elevObj.topZ - h, maxZ: elevObj.topZ + h };
+      activeDeckY = fl.y;
+      player.x = elevObj.topX;
+      player.z = elevObj.topZ + Math.min(h * 0.5, 2.2);
+      player.y = fl.y;
+      say(`${elevObj.name} — ${fl.label}! (Press E to pick another floor)`);
+    } else if (fl.isTop) {
+      activeDeckBounds = { ...elevObj.bounds };
+      activeDeckY = fl.y;
+      player.x = elevObj.topX;
+      player.z = elevObj.topZ;
+      player.y = fl.y;
+      say(`${elevObj.name} — ${fl.label}! Enjoy the skyline!`);
+    } else {
+      activeDeckBounds = { ...elevObj.bounds };
+      activeDeckY = fl.y;
+      player.x = elevObj.topX;
+      player.z = elevObj.topZ;
+      player.y = fl.y;
+      say(`${elevObj.name} — ${fl.label}! (Press E for Elevator)`);
+    }
+    player.vy = 0;
+    player.grounded = true;
+    player.group.position.set(player.x, player.y, player.z);
+    // Add a return trigger at this deck floor if not already ground/top
+    const existing = world.outsidePlaces.find((p) => p.type === 'elevator_panel' && p.elevatorId === elevObj.id && p.currentFloor === fl.floor);
+    if (!existing) {
+      world.outsidePlaces.push({
+        name: `Elevator — ${elevObj.name} (${fl.floor}F)`,
+        x: player.x,
+        z: player.z,
+        y: player.y,
+        r: 4.5,
+        type: 'elevator_panel',
+        elevatorId: elevObj.id,
+        currentFloor: fl.floor,
+        minY: fl.y - 3.5,
+        maxY: fl.y + 5.5,
+      });
+    }
   }
 
   function togglePhoneModal() {
@@ -1257,11 +1447,14 @@ import { createWorld } from './src/world.js';
 
   function setRadioStation(idx) {
     state.radioStation = ((idx % RADIO_STATIONS.length) + RADIO_STATIONS.length) % RADIO_STATIONS.length;
+    if (state.radioStation === 0) {
+      try { if (window.speechSynthesis) window.speechSynthesis.cancel(); } catch (_) {}
+    }
     sound.setRadioStation(state.radioStation, true);
     sound.playBeep(state.radioStation > 0);
     updateHud();
     save();
-    say(`FM Tuner: ${RADIO_STATIONS[state.radioStation]}`);
+    say(state.radioStation === 0 ? 'Radio turned OFF.' : `FM Tuner: ${RADIO_STATIONS[state.radioStation]}`);
   }
 
   function toggleLiveMap() {
@@ -1355,7 +1548,7 @@ import { createWorld } from './src/world.js';
     };
     state.equippedItem = null;
     if (models.setCharacterWeapon) models.setCharacterWeapon(player, null);
-    syncEquippedChip();
+    updateHud();
   }
 
   function releaseFromPrison(paidBail = false) {
@@ -1453,6 +1646,9 @@ import { createWorld } from './src/world.js';
     save();
   };
   $('btn-car-radio').onclick = () => { unlockAudioOnce(); setRadioStation(state.radioStation + 1); };
+  if ($('btn-radio-off')) {
+    $('btn-radio-off').onclick = () => { unlockAudioOnce(); setRadioStation(0); };
+  }
   document.querySelectorAll('[data-radio]').forEach((b) => {
     b.addEventListener('click', () => { unlockAudioOnce(); setRadioStation(Number(b.getAttribute('data-radio'))); });
   });
@@ -1462,12 +1658,17 @@ import { createWorld } from './src/world.js';
     if (!state.inPrison) return;
     releaseFromPrison(false);
   };
-  $('btn-court-serve').onclick = (e) => {
-    if (e) e.stopPropagation();
+  let courtActionBusy = false;
+  const handleCourtServe = (e) => {
+    if (e) { e.preventDefault(); e.stopPropagation(); }
+    if (courtActionBusy) return;
+    courtActionBusy = true;
+    setTimeout(() => { courtActionBusy = false; }, 500);
     unlockAudioOnce();
     const cm = $('court-modal');
     const sec = Number(cm?.dataset.sec || 15);
     if (cm) cm.classList.add('hidden');
+    if (fadeEl) fadeEl.classList.remove('on');
     state.prisonCount = (state.prisonCount || 0) + 1;
     resetInventoryOnArrest();
     if (lastCrimeCityId && state.cityCrimes[lastCrimeCityId]) delete state.cityCrimes[lastCrimeCityId];
@@ -1478,30 +1679,41 @@ import { createWorld } from './src/world.js';
     state.charges = [];
     dispatchTimer = 0;
     bustTimer = 0;
-    arrestGraceTimer = 9.0;
+    arrestGraceTimer = 10.0;
     state.inPrison = true;
     state.prisonLeft = sec;
     try {
       const ys = world.prisonComplex?.yardSpawn || new T.Vector3(-56, 0, 176);
       enterInterior('prison_block', ys);
-    } catch (_) {}
+    } catch (_) {
+      releaseFromPrison(true);
+      return;
+    }
     syncPassportUI();
     updateHud();
     save();
     say(`Booked into State Prison (Record #${state.prisonCount}) for ${sec}s! Money kept, items cleared.`);
   };
-  $('btn-court-skip').onclick = (e) => {
-    if (e) e.stopPropagation();
+  const handleCourtSkip = (e) => {
+    if (e) { e.preventDefault(); e.stopPropagation(); }
+    if (courtActionBusy) return;
+    courtActionBusy = true;
+    setTimeout(() => { courtActionBusy = false; }, 500);
     unlockAudioOnce();
     const cm = $('court-modal');
     if (cm) cm.classList.add('hidden');
+    if (fadeEl) fadeEl.classList.remove('on');
     state.prisonCount = (state.prisonCount || 0) + 1;
     resetInventoryOnArrest();
     if (lastCrimeCityId && state.cityCrimes[lastCrimeCityId]) delete state.cityCrimes[lastCrimeCityId];
     bustTimer = 0;
-    arrestGraceTimer = 9.0;
+    arrestGraceTimer = 10.0;
     releaseFromPrison(true);
   };
+  ['pointerdown', 'click'].forEach((evtName) => {
+    $('btn-court-serve').addEventListener(evtName, handleCourtServe, true);
+    $('btn-court-skip').addEventListener(evtName, handleCourtSkip, true);
+  });
 
   $('btn-phone').onclick = () => { unlockAudioOnce(); togglePhoneModal(); };
   $('btn-close-phone').onclick = () => $('phone-modal').classList.add('hidden');
@@ -1981,14 +2193,68 @@ import { createWorld } from './src/world.js';
 
   function unlockAudioOnce() {
     sound.unlock();
+    sound.playWelcome();
   }
 
   function jumpPlayer() {
     if (activeCar || activePlane || activeBike || activeShip || skydiving || elevatorRide || sittingState) return;
     if (!player.grounded) return;
-    player.vy = 8.4;
+    player.vy = 8.8;
     player.grounded = false;
+    // Kick arms immediately upward on push-off!
+    player.al.rotation.x = -2.15;
+    player.ar.rotation.x = -2.15;
+    player.torso.rotation.x = -0.14;
     sound.playJump();
+  }
+
+  function punchPlayer() {
+    if (activeCar || activePlane || activeHeli || activeBike || activeShip || skydiving || elevatorRide) return;
+    if (isWeaponEquipped()) { fireWeapon(); return; }
+    if (punchCooldown > 0) return;
+    punchCooldown = 0.34;
+    punchTimer = 0.24;
+    punchSide = -punchSide; // alternate Left Jab / Right Hook!
+    const fx = Math.sin(player.heading);
+    const fz = Math.cos(player.heading);
+    let landed = false;
+
+    const targetGroups = [world.npcs, world.cityPeds || [], world.policeOfficers || [], world.mafiaDealers || []];
+    for (const arr of targetGroups) {
+      for (const a of arr) {
+        if (!a || a.dead || a.companionActive) continue;
+        const dx = a.x - player.x;
+        const dz = a.z - player.z;
+        const dist = Math.hypot(dx, dz);
+        if (dist < 2.55) {
+          const dot = (dx * fx + dz * fz) / (dist || 1);
+          if (dot > 0.1 || dist < 1.35) {
+            landed = true;
+            // Solid knockback away from punch!
+            const nx = dx / (dist || 1);
+            const nz = dz / (dist || 1);
+            a.x += nx * 0.72;
+            a.z += nz * 0.72;
+            a.group.position.x = a.x;
+            a.group.position.z = a.z;
+            hitActor(a, 28, a.isCop ? 'Assaulting a Police Officer' : 'Street Brawl');
+            world.spawnParticle(a.x, (a.y || 0) + 1.45, a.z, nx * 2.5, 2.2, nz * 2.5, 0xfef08a, 0.32, 0.28);
+            if (!a.dead && (!a.voiceCd || a.voiceCd <= 0)) {
+              a.voiceCd = 2.8;
+              const lines = a.isCop ? ['Hey! Step back, citizen!', 'Stop right there!'] : ['Ouch! What was that?!', 'Hey! Stop hitting me!', 'Help! Somebody call police!'];
+              sound.speakPedestrian(lines[Math.floor(Math.random() * lines.length)], a.gender === 'female' ? 1.12 : 0.96);
+            }
+            break;
+          }
+        }
+      }
+      if (landed) break;
+    }
+    sound.playPunch(landed);
+    if (landed) {
+      // Subtle impact lunge & energy cost
+      state.energy = Math.max(5, state.energy - 1);
+    }
   }
 
   window.addEventListener('keydown', (e) => {
@@ -2010,12 +2276,8 @@ import { createWorld } from './src/world.js';
     if (k === 'g') { toggleMapZoom(); return; }
     if (k === 'r') {
       if (activeCar && activeCar.flippedTimer > 0) {
-        activeCar.flippedTimer = 0;
-        activeCar.airPitch = 0;
-        activeCar.airAngVelX = 0;
-        activeCar.group.rotation.x = 0;
-        activeCar.group.rotation.z = 0;
-        activeCar.y += 0.6;
+        resetCarFlipState(activeCar);
+        activeCar.y = surfaceHeightAt(activeCar.x, activeCar.z) + 0.2;
         say('Vehicle flipped upright!');
         return;
       }
@@ -2040,6 +2302,7 @@ import { createWorld } from './src/world.js';
     if (k === 'f') {
       if (presentBorderPassport()) return;
       if (inDriveThru && activeCar) orderDriveThru('burger');
+      else if (!activeCar && !activePlane && !activeHeli && !activeBike && !activeShip && !isWeaponEquipped()) punchPlayer();
       else interact();
       return;
     }
@@ -2107,6 +2370,8 @@ import { createWorld } from './src/world.js';
   $('btn-hud').onclick = toggleZenMode;
   $('hud-restore').onclick = toggleZenMode;
   $('btn-jump').onclick = () => { unlockAudioOnce(); jumpPlayer(); };
+  if ($('btn-punch')) $('btn-punch').onclick = () => { unlockAudioOnce(); punchPlayer(); };
+  if ($('btn-close-elev')) $('btn-close-elev').onclick = () => { closeAllModals(); };
   $('btn-fire').onclick = () => { unlockAudioOnce(); fireWeapon(); };
   $('btn-kick').onclick = () => { unlockAudioOnce(); kickFootball(); };
   $('btn-bell').onclick = () => { unlockAudioOnce(); sound.playBell(); };
@@ -2215,8 +2480,9 @@ import { createWorld } from './src/world.js';
   const endPointer = (e) => {
     if (joyId !== null && e.pointerId === joyId) resetJoy();
     if (drag && e.pointerId === drag.id) {
-      if (drag.moved < 8 && isWeaponEquipped() && !activeCar && !activePlane && !activeBike && !activeShip) {
-        fireWeapon();
+      if (drag.moved < 8 && !activeCar && !activePlane && !activeHeli && !activeBike && !activeShip) {
+        if (isWeaponEquipped()) fireWeapon();
+        else punchPlayer();
       }
       drag = null;
     }
@@ -2322,6 +2588,7 @@ import { createWorld } from './src/world.js';
     player.group.visible = false;
     models.setCharacterPose(player, 'stand');
     sound.playLatch();
+    sound.playEngineStart();
 
     $('drive-hud').classList.remove('hidden');
     $('car-btns').classList.remove('hidden');
@@ -2749,6 +3016,11 @@ import { createWorld } from './src/world.js';
       elevatorRide = { dir: goingUp ? 1 : -1 };
       sound.playElevator();
       say(goingUp ? 'Glass Elevator going UP to 40F Skydeck!' : 'Glass Elevator going DOWN to Ground Plaza!');
+      return;
+    }
+    if (near.type === 'elevator_panel') {
+      const elevObj = (world.elevators || []).find((ev) => ev.id === near.elevatorId);
+      if (elevObj) openElevatorPanel(elevObj, near.currentFloor || 1);
       return;
     }
 
@@ -4613,10 +4885,10 @@ import { createWorld } from './src/world.js';
       } else {
         state.evadeProgress = Math.max(0, state.evadeProgress - 8 * dt);
       }
-      updateHud();
+      updateHudThrottled();
     } else {
       bustTimer = 0;
-      if (dispatchTimer > 0 && state.wanted > 0) updateHud();
+      if (dispatchTimer > 0 && state.wanted > 0) updateHudThrottled();
     }
 
     const anyHeliActive = (world.policeHelis || (world.policeHeli ? [world.policeHeli] : [])).some((h) => h && h.active);
@@ -4814,13 +5086,18 @@ import { createWorld } from './src/world.js';
       }
     }
 
-    // Day/Night & Weekday Clock
-    addGameHours(dt * 0.14);
-    const hInt = Math.floor(state.timeHours);
-    const mInt = Math.floor((state.timeHours - hInt) * 60);
-    $('time').textContent = `${String(hInt).padStart(2, '0')}:${String(mInt).padStart(2, '0')}`;
-    $('period').textContent = world.getPeriodName(state.timeHours);
-    $('weekday').textContent = WEEKDAYS[state.dayIndex] || 'Monday';
+    // Real-World 24-Hour Clock Sync (updates HUD DOM only once per second!)
+    const liveClk = getLiveClockState();
+    state.timeHours = liveClk.hour;
+    state.dayIndex = liveClk.dayIdx;
+    if (liveClk.label !== _lastClockLabel) {
+      _lastClockLabel = liveClk.label;
+      $('time').textContent = liveClk.label;
+      const pName = world.getPeriodName(state.timeHours);
+      if (pName !== _lastPeriodLabel) { _lastPeriodLabel = pName; $('period').textContent = pName; }
+      const dName = WEEKDAYS[state.dayIndex] || 'Monday';
+      if (dName !== _lastDayLabel) { _lastDayLabel = dName; $('weekday').textContent = dName; }
+    }
 
     const fwdIn = (keys.w || keys.arrowup ? 1 : 0) - (keys.s || keys.arrowdown ? 1 : 0) - joy.y;
     const strIn = (keys.d || keys.arrowright ? 1 : 0) - (keys.a || keys.arrowleft ? 1 : 0) + joy.x;
@@ -5290,6 +5567,7 @@ import { createWorld } from './src/world.js';
       sound.updateDriving(false, 0, false, 'sedan');
       sound.updateBoat(false, 0);
       sound.updateFlight(false, 0, false);
+      sound.updateBike(true, Math.min(1, Math.abs(bk.speed) / 13.5));
       sound.updateFootstep(false, dt, false);
     } else if (activeHeli && !activeInterior) {
       // === FLYABLE HELICOPTER (WITH SOLID ROOFTOP LANDING!) ===
@@ -5471,32 +5749,37 @@ import { createWorld } from './src/world.js';
       } else if (car.hasNitro && car.nitro < 100) {
         car.nitro = Math.min(100, car.nitro + 6.5 * dt);
       }
-      const nitroBoost = nitroActive ? 1.34 : 1.0;
+      const nitroBoost = nitroActive ? 1.24 : 1.0;
       const topSpd = car.maxSpeed * healthFactor * fuelFactor * climbGrip * nitroBoost;
-      // Slower realistic progressive acceleration curve up to 250-300 KM/H!
-      const baseAccel = (car.variant === 'f1' ? 12.8 : isSuper ? 11.4 : car.variant === 'bus' ? 6.2 : car.variant === 'kart' ? 10.2 : is4x4 ? 8.6 : 9.0) * healthFactor * fuelFactor * nitroBoost;
+      // Realistic progressive acceleration: brisk 0-100, slower 150-280, long aero-drag climb to 400 KM/H!
+      const baseAccel = (car.variant === 'f1' ? 11.8 : isSuper ? 10.6 : car.variant === 'bus' ? 5.6 : car.variant === 'kart' ? 9.8 : is4x4 ? 8.2 : 8.6) * healthFactor * fuelFactor * nitroBoost;
       const spdRatio = Math.min(1, Math.abs(car.speed) / Math.max(12, topSpd));
       const brakingNow = (throttle < -0.05 && car.speed > 0.5) || (throttle > 0.05 && car.speed < -0.5);
-      const powerCurve = brakingNow ? 1.55 : Math.max(0.16, 1 - Math.pow(spdRatio, 1.32) * 0.82);
+      const powerCurve = brakingNow ? 1.65 : Math.max(0.10, 1 - Math.pow(spdRatio, 1.08) * 0.88);
 
       if (car.flippedTimer > 0) {
         car.flippedTimer = Math.max(0, car.flippedTimer - dt);
         car.speed *= Math.exp(-3.5 * dt);
         if (car.flippedTimer <= 0) {
-          car.airPitch = 0;
-          car.airAngVelX = 0;
-          car.group.rotation.x = 0;
-          car.group.rotation.z = 0;
-          car.y += 0.55;
+          resetCarFlipState(car);
+          car.y = surfaceHeightAt(car.x, car.z) + 0.2;
         }
       } else if (isWrecked) {
         car.speed *= Math.exp(-3.4 * dt);
         if (Math.abs(car.speed) < 0.08) car.speed = 0;
       } else if (Math.abs(throttle) > 0.05) {
-        car.speed += (throttle * baseAccel * powerCurve - gradeSin * (is4x4 ? 3.2 : 6.4)) * dt;
+        car.speed += (throttle * baseAccel * powerCurve - gradeSin * (is4x4 ? 3.0 : 5.8)) * dt;
       } else {
-        car.speed *= Math.exp(-2.1 * dt);
-        car.speed -= gradeSin * 5.2 * dt;
+        // Authentic coasting inertia: releasing throttle lets the car glide smoothly instead of stopping abruptly!
+        const coastDrag = 0.19 + spdRatio * 0.18;
+        car.speed *= Math.exp(-coastDrag * dt);
+        car.speed -= gradeSin * 4.8 * dt;
+        if (Math.abs(car.speed) < 0.08) car.speed = 0;
+      }
+      // Subtle realistic speed scrub when steering left/right at speed (never harsh!)
+      if (!handbrake && Math.abs(steerInput) > 0.08 && Math.abs(car.speed) > 8) {
+        const turnScrub = Math.abs(steerInput) * (0.14 + spdRatio * 0.24);
+        car.speed *= Math.exp(-turnScrub * dt);
       }
       // Longer realistic brake-drift slide when Space is held!
       if (handbrake) car.speed *= Math.exp(-0.62 * dt);
@@ -5506,7 +5789,7 @@ import { createWorld } from './src/world.js';
       const dirSign = car.speed >= -0.1 ? 1 : -1;
       // STRICTLY Space-Only Drift! Normal left/right turns stay planted and clean.
       const isDrifting = !isWrecked && handbrake && Math.abs(car.speed) > 7.5;
-      const turnRate = (isDrifting ? 3.2 : 2.15) * speedFactor * dirSign;
+      const turnRate = (isDrifting ? 3.1 : 2.05) * speedFactor * dirSign;
       car.heading += -steerInput * turnRate * dt;
 
       // Lateral Drift Slip & Tail Yaw Kick ONLY when Space is held
@@ -5744,47 +6027,99 @@ import { createWorld } from './src/world.js';
       const slopePad = slopeMag > 0.04 ? Math.min(0.16, slopeMag * 0.24) : 0;
       const minGroundY = Math.max(groundAvg, hCenter - 0.03, maxReqY) + slopePad;
 
-      // Real airborne hill-jump launch & angular pitch flips off steep mountain crests!
-      if (!car.airborne && Math.abs(car.speed) > 13 && slopePitch < -0.10 && car.y > minGroundY + 0.08) {
+      // Real 3D airborne hill-jump launch: vertical pitch flip + horizontal barrel-roll & yaw spin!
+      if (!car.airborne && !(car.flippedTimer > 0) && Math.abs(car.speed) > 12 && (slopePitch < -0.09 || Math.abs(slopeRoll) > 0.11) && car.y > minGroundY + 0.08) {
         car.airborne = true;
-        car.vy = Math.abs(car.speed) * Math.sin(-slopePitch) * 0.92;
+        car.bounceCount = 0;
+        car.vy = Math.abs(car.speed) * Math.max(0.18, Math.sin(Math.max(0.09, -slopePitch))) * 0.92;
         car.airPitch = slopePitch;
-        car.airAngVelX = -(slopePitch * 2.2) - Math.min(2.6, Math.abs(car.speed) * 0.055);
+        car.airRoll = slopeRoll;
+        car.airYawSpin = 0;
+        car.airAngVelX = -(slopePitch * 2.3) - Math.min(2.6, Math.abs(car.speed) * 0.055);
+        car.airAngVelZ = slopeRoll * 3.8 + steerInput * 1.9 + (car.driftAngle || 0) * 3.2;
+        car.airAngVelY = steerInput * 1.4 + (car.driftAngle || 0) * 2.1;
       }
 
       if (car.airborne) {
         car.vy = (car.vy || 0) - 22 * dt;
         car.y += car.vy * dt;
         car.airPitch = (car.airPitch || 0) + (car.airAngVelX || 0) * dt;
-        if (car.y <= minGroundY) {
-          car.y = minGroundY;
-          car.vy = 0;
-          car.airborne = false;
-          const upsideDown = Math.abs(Math.sin((car.airPitch || 0) * 0.5)) > 0.75;
-          if (upsideDown) {
-            car.speed = 0;
-            car.flippedTimer = 2.6;
-            models.deformCar(car, 0, (car.rideY || 0.6) + 0.9, 0, 0.30, 2.2);
-            sound.playCrash(0.7);
-            crashShake = Math.min(1.0, crashShake + 0.65);
+        car.airRoll = (car.airRoll || 0) + (car.airAngVelZ || 0) * dt;
+        car.airYawSpin = (car.airYawSpin || 0) + (car.airAngVelY || 0) * dt;
+
+        const clr = getCarFlipClearance(car, car.airPitch, visualYaw + car.airYawSpin, car.airRoll);
+        const safeFloorY = minGroundY - clr.lowestLocalY;
+        if (car.y <= safeFloorY) {
+          const impactVy = Math.abs(car.vy || 0);
+          const impactSpin = Math.abs(car.airAngVelX || 0) + Math.abs(car.airAngVelZ || 0);
+          const impactIntensity = impactVy + impactSpin * 1.8;
+          car.y = safeFloorY;
+          spawnLandingImpactFX(car.x, minGroundY, car.z, impactIntensity);
+          const sev = T.MathUtils.clamp(impactIntensity / 16, 0.25, 1.0);
+          sound.playCrash(sev);
+          crashShake = Math.min(1.0, crashShake + sev * 0.72);
+          crashFlash = Math.min(0.85, crashFlash + sev * 0.42);
+
+          if (clr.uy < -0.35 || Math.abs(clr.ux) > 0.65) {
+            const sideHit = clr.uy >= -0.35;
+            models.deformCar(car, sideHit ? (clr.ux > 0 ? -car.halfW : car.halfW) : 0, (car.rideY || 0.6) + (sideHit ? 0.45 : 0.95), 0, 0.34, 2.2);
             if (car.isFuelTanker && !car.exploded && car.fuseTimer <= 0) car.fuseTimer = 5.0;
             if (car.isLogHauler && !car.logsSpilled) spillLogsFromTruck(car);
-            say('Car flipped upside down! Press R to flip upright.');
+          }
+
+          if (impactVy > 5.2 && (car.bounceCount || 0) < 2) {
+            car.bounceCount = (car.bounceCount || 0) + 1;
+            car.vy = impactVy * 0.42;
+            car.speed *= 0.72;
+            car.airAngVelX = (car.airAngVelX || 0) * 0.62 + (Math.random() - 0.5) * 1.4;
+            car.airAngVelZ = (car.airAngVelZ || 0) * 0.62 + (clr.ux > 0 ? -1.1 : 1.1);
+            car.airAngVelY = (car.airAngVelY || 0) * 0.55;
           } else {
-            car.airPitch = 0;
-            car.airAngVelX = 0;
-            sound.playCrash(0.28);
+            car.vy = 0;
+            car.airborne = false;
+            if (clr.uy < -0.35) {
+              car.speed *= 0.22;
+              car.flippedTimer = 4.0;
+              car.flipMode = 'roof';
+              car.airPitch = Math.PI;
+              car.airRoll = 0.05;
+              const settled = getCarFlipClearance(car, car.airPitch, visualYaw + car.airYawSpin, car.airRoll);
+              car.y = minGroundY - settled.lowestLocalY;
+              say('Car flipped upside down! Press R to flip upright.');
+            } else if (Math.abs(clr.ux) > 0.68 && Math.abs(clr.uy) <= 0.45) {
+              car.speed *= 0.22;
+              car.flippedTimer = 4.0;
+              car.flipMode = 'side';
+              car.airPitch = 0;
+              car.airRoll = clr.ux > 0 ? Math.PI * 0.5 : -Math.PI * 0.5;
+              const settled = getCarFlipClearance(car, car.airPitch, visualYaw + car.airYawSpin, car.airRoll);
+              car.y = minGroundY - settled.lowestLocalY;
+              say('Car rolled onto its side! Press R to flip upright.');
+            } else {
+              resetCarFlipState(car);
+              car.y = minGroundY;
+            }
           }
         }
+      } else if (car.flippedTimer > 0) {
+        // Keep roof or side door strictly resting ON TOP of the grass — never underground!
+        const settled = getCarFlipClearance(car, car.airPitch || Math.PI, visualYaw + (car.airYawSpin || 0), car.airRoll || 0);
+        car.y = minGroundY - settled.lowestLocalY;
+        car.vy = 0;
       } else if (car.y < minGroundY) {
         // Never sink into hillsides when climbing — snap UP immediately, damp smoothly going down!
         car.y = minGroundY;
         car.vy = 0;
-      } else if (car.y > minGroundY + 0.22 && Math.abs(car.speed) > 12) {
+      } else if (car.y > minGroundY + 0.22 && Math.abs(car.speed) > 10) {
         car.airborne = true;
-        car.vy = Math.max(2.0, Math.abs(car.speed) * Math.sin(Math.max(0.08, -slopePitch)) * 0.75);
+        car.bounceCount = 0;
+        car.vy = Math.max(2.0, Math.abs(car.speed) * Math.sin(Math.max(0.08, -slopePitch)) * 0.78);
         car.airPitch = slopePitch;
-        car.airAngVelX = -(slopePitch * 1.8) - Math.min(2.2, Math.abs(car.speed) * 0.045);
+        car.airRoll = slopeRoll;
+        car.airYawSpin = 0;
+        car.airAngVelX = -(slopePitch * 1.9) - Math.min(2.2, Math.abs(car.speed) * 0.045);
+        car.airAngVelZ = slopeRoll * 3.4 + steerInput * 1.65 + (car.driftAngle || 0) * 2.8;
+        car.airAngVelY = steerInput * 1.2 + (car.driftAngle || 0) * 1.8;
       } else if (car.y > minGroundY + 0.16) {
         car.vy = (car.vy || 0) - 26 * dt;
         car.y += car.vy * dt;
@@ -5799,20 +6134,18 @@ import { createWorld } from './src/world.js';
 
       car.group.position.set(car.x, car.y, car.z);
       car.group.rotation.order = 'YXZ';
-      car.group.rotation.y = visualYaw;
-      if (car.airborne) {
+      if (car.airborne || car.flippedTimer > 0) {
+        car.group.rotation.y = visualYaw + (car.airYawSpin || 0);
         car.group.rotation.x = car.airPitch || 0;
-        car.group.rotation.z = T.MathUtils.damp(car.group.rotation.z, slopeRoll * 0.35, 8, dt);
-      } else if (car.flippedTimer > 0) {
-        car.group.rotation.x = Math.PI;
-        car.group.rotation.z = 0.08;
+        car.group.rotation.z = car.airRoll || 0;
       } else {
+        car.group.rotation.y = visualYaw;
         car.group.rotation.x = T.MathUtils.damp(car.group.rotation.x, slopePitch, 26, dt);
         car.group.rotation.z = T.MathUtils.damp(car.group.rotation.z, slopeRoll, 26, dt);
       }
 
-      // Adjust individual tire suspension strictly ABOVE the terrain surface (never burying tires!)
-      if (car._wheelSamples) {
+      // Adjust individual tire suspension strictly ABOVE the terrain surface (only when upright & grounded!)
+      if (car._wheelSamples && !car.airborne && !(car.flippedTimer > 0)) {
         const curPitch = car.group.rotation.x;
         const curRoll = car.group.rotation.z;
         const sinCP = Math.sin(curPitch);
@@ -5958,6 +6291,7 @@ import { createWorld } from './src/world.js';
       $('car-hp-bar').style.width = `${carHpDisplayPct}%`;
 
       sound.updateDriving(!isWrecked, isWrecked ? 0 : Math.min(1, Math.abs(car.speed) / Math.max(12, car.maxSpeed)), isDrifting, car.variant);
+      sound.updateBike(false, 0);
       sound.updateFootstep(false, dt, false);
     } else if (skydiving) {
       // === PARACHUTE SKYDIVING DESCENT ===
@@ -5991,6 +6325,7 @@ import { createWorld } from './src/world.js';
       if (carHeadSpot) carHeadSpot.intensity = 0;
       sound.updateDriving(false, 0, false, 'sedan');
       sound.updateFlight(false, 0, false);
+      sound.updateBike(false, 0);
 
       if (sleepAnimTimer > 0) {
         sleepAnimTimer -= dt;
@@ -6037,13 +6372,21 @@ import { createWorld } from './src/world.js';
             const col = resolveRectColliders(nx, nz, 0.45, z.colliders);
             nx = col.x;
             nz = col.z;
+          } else if (player.y > 16 && activeDeckBounds) {
+            nx = T.MathUtils.clamp(nx, activeDeckBounds.minX, activeDeckBounds.maxX);
+            nz = T.MathUtils.clamp(nz, activeDeckBounds.minZ, activeDeckBounds.maxZ);
           } else if (player.y > 20) {
             nx = T.MathUtils.clamp(nx, -59.5, -43.2);
             nz = T.MathUtils.clamp(nz, -58.5, -45.5);
           } else {
             nx = T.MathUtils.clamp(nx, -1080, 1080);
             nz = T.MathUtils.clamp(nz, -1080, 1080);
-            const col = resolveRectColliders(nx, nz, 0.48, [...world.getCollidersNear(nx, nz), ...getDynamicWorldColliders()]);
+            _walkColliders.length = 0;
+            const nearC = world.getCollidersNear(nx, nz);
+            for (let ci = 0; ci < nearC.length; ci++) _walkColliders.push(nearC[ci]);
+            const dynC = getDynamicWorldColliders();
+            for (let ci = 0; ci < dynC.length; ci++) _walkColliders.push(dynC[ci]);
+            const col = resolveRectColliders(nx, nz, 0.48, _walkColliders);
             const colCars = resolveVehicleCollisions(null, col.x, col.z, 0.55);
             if (isWalkableLand(colCars.x, colCars.z)) {
               nx = colCars.x;
@@ -6051,6 +6394,39 @@ import { createWorld } from './src/world.js';
             } else {
               nx = player.x;
               nz = player.z;
+            }
+
+            // Solid Player-vs-Person collision (ZERO clipping through people — face-to-face bump & angry shout!)
+            const minPersonDist = 0.88;
+            const peopleLists = [world.npcs, world.cityPeds || [], world.policeOfficers || [], world.busCommuters || [], world.mafiaDealers || []];
+            for (const plist of peopleLists) {
+              for (const p of plist) {
+                if (!p || p.dead || p.knockTimer > 0 || p.companionActive || p.ridingBus) continue;
+                const pdx = nx - p.x;
+                const pdz = nz - p.z;
+                const pDist = Math.hypot(pdx, pdz);
+                if (pDist < minPersonDist && pDist > 0.001) {
+                  const ux = pdx / pDist;
+                  const uz = pdz / pDist;
+                  const push = minPersonDist - pDist;
+                  nx += ux * push * 0.72;
+                  nz += uz * push * 0.72;
+                  if (Math.abs((p.y || 0) - player.y) < 2.2) {
+                    p.x -= ux * push * 0.28;
+                    p.z -= uz * push * 0.28;
+                    p.heading = Math.atan2(player.x - p.x, player.z - p.z);
+                    if (!p.voiceCd || p.voiceCd <= 0) {
+                      p.voiceCd = 4.2 + Math.random() * 2.5;
+                      const bumpLines = p.isCop
+                        ? ['Watch it, citizen!', 'Easy there! Stay back!']
+                        : ['Hey! Watch where you are going!', 'Whoa! Excuse me!', 'Hey, careful!', 'Seriously?! Look ahead!'];
+                      const chosenLine = bumpLines[Math.floor(Math.random() * bumpLines.length)];
+                      sound.speakPedestrian(chosenLine, p.gender === 'female' ? 1.1 : 0.95);
+                      say(`${p.name || 'Pedestrian'}: "${chosenLine}"`);
+                    }
+                  }
+                }
+              }
             }
           }
 
@@ -6063,9 +6439,16 @@ import { createWorld } from './src/world.js';
           }
         }
 
+        // Cooldowns for unarmed punch & NPC bump voice lines
+        if (punchCooldown > 0) punchCooldown = Math.max(0, punchCooldown - dt);
+        if (punchTimer > 0) punchTimer = Math.max(0, punchTimer - dt);
+        for (const arr of [world.npcs, world.cityPeds || [], world.policeOfficers || []]) {
+          for (const p of arr) if (p && p.voiceCd > 0) p.voiceCd = Math.max(0, p.voiceCd - dt);
+        }
+
         const floorY = activeInterior
           ? getInteriorFloorY(activeInterior.zone, player.x, player.z, player.y)
-          : surfaceHeightAt(player.x, player.z, player.y > 2.0);
+          : surfaceHeightAt(player.x, player.z, player.y > 2.0 || !!activeDeckBounds);
         if (!player.grounded || player.y > floorY + 0.04) {
           player.vy -= 24 * dt;
           player.y += player.vy * dt;
@@ -6083,17 +6466,53 @@ import { createWorld } from './src/world.js';
         const walkRate = keys.shift ? 14.0 : 9.2;
         const walkAmp = (!player.grounded) ? 0 : (moving ? (keys.shift ? 0.74 : 0.42) : 0);
         const sw = Math.sin(elapsed * walkRate) * walkAmp;
-        player.torso.rotation.x = T.MathUtils.damp(player.torso.rotation.x, (moving && keys.shift) ? 0.14 : (moving ? 0.03 : 0), 12, dt);
-        player.ll.rotation.x = player.grounded ? sw : 0.35;
-        player.lr.rotation.x = player.grounded ? -sw : -0.35;
-        player.al.rotation.x = -sw * 0.65;
-        if (fireCooldown <= 0.15) {
-          player.ar.rotation.x = isWeaponEquipped() ? -0.95 : sw * 0.65;
+
+        if (punchTimer > 0) {
+          // Crisp GTA-style alternating Left Jab / Right Hook torso twist & shoulder lunge!
+          const pNorm = Math.sin((punchTimer / 0.24) * Math.PI);
+          player.torso.rotation.y = punchSide * pNorm * 0.38;
+          player.torso.rotation.x = pNorm * 0.22;
+          if (punchSide > 0) {
+            player.ar.rotation.x = -1.65 * pNorm - 0.35;
+            player.al.rotation.x = -0.55;
+          } else {
+            player.al.rotation.x = -1.65 * pNorm - 0.35;
+            player.ar.rotation.x = -0.55;
+          }
+          player.ll.rotation.x = -0.25 * pNorm;
+          player.lr.rotation.x = 0.25 * pNorm;
+        } else if (!player.grounded) {
+          // Energetic arm-driven Jump kinematics! Push both arms up on takeoff, flare for balance mid-air!
+          player.torso.rotation.y = T.MathUtils.damp(player.torso.rotation.y, 0, 12, dt);
+          const upAmt = T.MathUtils.clamp(player.vy / 8.8, -1, 1);
+          const targetArm = upAmt > 0 ? (-1.95 * upAmt - 0.25) : (-0.65 + upAmt * 0.35);
+          player.al.rotation.x = T.MathUtils.damp(player.al.rotation.x, targetArm, 14, dt);
+          player.ar.rotation.x = T.MathUtils.damp(player.ar.rotation.x, isWeaponEquipped() ? -1.05 : targetArm, 14, dt);
+          player.torso.rotation.x = T.MathUtils.damp(player.torso.rotation.x, upAmt > 0 ? -0.14 : 0.12, 10, dt);
+          player.ll.rotation.x = T.MathUtils.damp(player.ll.rotation.x, upAmt > 0 ? -0.45 : 0.28, 10, dt);
+          player.lr.rotation.x = T.MathUtils.damp(player.lr.rotation.x, upAmt > 0 ? 0.38 : -0.35, 10, dt);
+        } else {
+          player.torso.rotation.y = T.MathUtils.damp(player.torso.rotation.y, 0, 12, dt);
+          player.torso.rotation.x = T.MathUtils.damp(player.torso.rotation.x, (moving && keys.shift) ? 0.14 : (moving ? 0.03 : 0), 12, dt);
+          player.ll.rotation.x = sw;
+          player.lr.rotation.x = -sw;
+          player.al.rotation.x = -sw * 0.65;
+          if (fireCooldown <= 0.15) {
+            player.ar.rotation.x = isWeaponEquipped() ? -0.95 : sw * 0.65;
+          }
         }
         const bounce = (moving && player.grounded) ? Math.abs(Math.sin(elapsed * walkRate)) * (keys.shift ? 0.06 : 0.028) : 0;
         player.group.position.set(player.x, player.y + bounce, player.z);
         player.group.rotation.y = player.heading;
       }
+    }
+
+    // Pulse iconic landmark aviation beacons (Nova-Tower & Burj Novaterra)
+    if (world.novaTower?.beacon) {
+      world.novaTower.beacon.material.emissiveIntensity = 1.2 + Math.sin(elapsed * 3.5) * 0.8;
+    }
+    if (world.burjTower?.beacon) {
+      world.burjTower.beacon.material.emissiveIntensity = 1.3 + Math.sin(elapsed * 2.8 + 1.1) * 0.9;
     }
 
     // === STADIUM 5v5 FOOTBALL MATCH + 60-SECOND LEAVE AUTO-END ===
@@ -6225,7 +6644,7 @@ import { createWorld } from './src/world.js';
     }
 
     // Traffic, Buses, Race Rivals, Kart Rivals, Police, Helicopter, Tank, Nolt Taxi & Companion
-    world.updateTrafficAndPedestrians(dt, elapsed, activeCar, raceState.active || kartState.active);
+    world.updateTrafficAndPedestrians(dt, elapsed, activeCar, raceState.active || kartState.active, focusX, focusZ);
     updatePoliceAndHeli(dt);
     updateNoltTaxi(dt);
     updateCompanion(dt);
@@ -6513,10 +6932,10 @@ import { createWorld } from './src/world.js';
       save();
     }
 
-    if (mapTimer >= 0.08) {
+    if (mapTimer >= 0.20) {
       mapTimer = 0;
       drawMinimap();
-      drawLiveMap();
+      if (state.liveMapOpen) drawLiveMap();
     }
 
     // Smooth Damped Camera (Automatic 1st-Person indoors!)
@@ -6647,9 +7066,14 @@ import { createWorld } from './src/world.js';
     frameId = window.setTimeout(poll, 5);
   }
 
+  let _shadowFrame = 0;
   function tick() {
     const dt = Math.min(clock.getDelta(), 0.05);
     step(dt);
+    // Update shadow map every other frame (50% lower shadow-pass GPU cost with silky visuals!)
+    if (renderer.shadowMap.enabled && ((_shadowFrame++ & 1) === 0 || state.quality === 'ultra')) {
+      renderer.shadowMap.needsUpdate = true;
+    }
     renderer.render(scene, camera);
     if (isSoftwareGl) afterDraw(tick);
     else frameId = requestAnimationFrame(tick);
@@ -6662,7 +7086,16 @@ import { createWorld } from './src/world.js';
     applyGraphicsQuality(state.quality);
   });
 
+  const markReturningHomeAndSave = () => {
+    state.atHome = true;
+    save();
+  };
+  window.addEventListener('pagehide', markReturningHomeAndSave);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') markReturningHomeAndSave();
+  });
   window.addEventListener('beforeunload', () => {
+    markReturningHomeAndSave();
     cancelAnimationFrame(frameId);
     clearTimeout(frameId);
   });
@@ -6689,9 +7122,9 @@ import { createWorld } from './src/world.js';
   world.updateCulling(player.x, player.z, state.renderDist);
   updateHud();
   drawMinimap();
-  drawLiveMap();
+  if (state.liveMapOpen) drawLiveMap();
   loading.style.display = 'none';
-  say('Welcome to Novaterra! P: Phone/Nolt/FM · I: Bag/Weapons · V/Tab: Live Map · Space: Jump · E: Enter All Buildings!');
+  say('Welcome home to your Home Villa! Real-time 24h clock synced. P: Phone · I: Bag · V: Map');
   tick();
 
   if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {

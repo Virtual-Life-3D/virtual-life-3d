@@ -12,7 +12,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="./style.css?v=21">
+  <link rel="stylesheet" href="./style.css?v=22">
   <title>Novaterra Open World 3D</title>
 </head>
 <body>
@@ -132,6 +132,7 @@
           </div>
           <div id="car-radio-bar" class="car-radio-bar">
             <button type="button" id="btn-car-radio" class="map-zoom-btn">FM (Y)</button>
+            <button type="button" id="btn-radio-off" class="map-zoom-btn radio-off-btn" title="Turn Radio Completely Off">OFF</button>
             <span id="car-radio-name">Radio Off</span>
           </div>
         </div>
@@ -563,6 +564,7 @@
       <div class="action-cluster">
         <button type="button" id="equipped-chip" class="sub-btn" title="Open Pocket Bag (I)">Tool: None</button>
         <div id="foot-btns" class="car-btns">
+          <button type="button" id="btn-punch" class="sub-btn punch-btn">Punch (F)</button>
           <button type="button" id="btn-fire" class="sub-btn fire-btn hidden">Fire (X)</button>
           <button type="button" id="btn-jump" class="sub-btn">Jump (Space)</button>
         </div>
@@ -617,7 +619,22 @@
     </div>
   </div>
 
+  <!-- Interactive Multi-Floor Elevator Panel (Nova-Tower, Burj Novaterra & all 5+ floor towers!) -->
+  <div id="elevator-panel" class="app-modal hidden" role="dialog" aria-label="Elevator Floor Selector">
+    <div class="elev-card">
+      <div class="elev-head">
+        <div>
+          <small>NOVATERRA EXPRESS ELEVATOR</small>
+          <h3 id="elev-title">Tower Elevator</h3>
+        </div>
+        <button type="button" id="btn-close-elev" class="icon-close">✕</button>
+      </div>
+      <div id="elev-current" class="elev-current">Current Floor: G</div>
+      <div id="elev-floor-grid" class="elev-grid"></div>
+    </div>
+  </div>
+
   <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/0.147.0/three.min.js"></script>
-  <script type="module" src="./game.js?v=25"></script>
+  <script type="module" src="./game.js?v=30"></script>
 </body>
 </html>
