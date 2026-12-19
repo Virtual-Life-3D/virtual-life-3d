@@ -196,6 +196,22 @@
       </div>
     </div>
 
+    <!-- Secret Back-Alley Mafia Black-Market Weapons Dock -->
+    <div id="mafia-panel" class="modal-dock hidden">
+      <div class="modal-head">
+        <b id="mafia-title">Mafia Black Market · Underground Arsenal</b>
+        <button type="button" id="btn-close-mafia" class="close-mini">Close</button>
+      </div>
+      <div class="modal-actions">
+        <button type="button" class="choice-btn" data-mafia="deagle">Desert Eagle .50 AE · $450 (+14 Ammo)</button>
+        <button type="button" class="choice-btn" data-mafia="m4">M4 Carbine Assault Rifle · $950 (+45 Ammo)</button>
+        <button type="button" class="choice-btn" data-mafia="rpg7">RPG-7 Rocket Launcher · $1,800 (+3 Rockets)</button>
+        <button type="button" class="choice-btn" data-mafia="homing">Lock-On AA Missile Launcher · $2,600 (+3 Missiles)</button>
+        <button type="button" class="choice-btn" data-mafia="rockets">Heavy Rocket Crate (+4 Rockets) · $320</button>
+        <button type="button" class="choice-btn" data-mafia="ammo">Black-Market Ammo Crate (+60 Ammo) · $120</button>
+      </div>
+    </div>
+
     <!-- Citizen & Robot Social Interaction Dock (Friend & Girlfriend Hangout System) -->
     <div id="npc-panel" class="modal-dock hidden">
       <div class="modal-head">
@@ -551,6 +567,7 @@
           <button type="button" id="btn-jump" class="sub-btn">Jump (Space)</button>
         </div>
         <div id="car-btns" class="car-btns hidden">
+          <button type="button" id="btn-install-nitro" class="sub-btn nitro-btn hidden">Install Nitro ($220)</button>
           <button type="button" id="btn-lights" class="sub-btn">Lights (L)</button>
           <button type="button" id="btn-horn" class="sub-btn">Horn (H)</button>
           <button type="button" id="btn-drift" class="sub-btn">Drift (Space)</button>
@@ -601,6 +618,6 @@
   </div>
 
   <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/0.147.0/three.min.js"></script>
-  <script type="module" src="./game.js?v=21"></script>
+  <script type="module" src="./game.js?v=25"></script>
 </body>
 </html>

@@ -89,6 +89,11 @@ import { createWorld } from './src/world.js';
     baton: 1,
     pistol: 0,
     smg: 0,
+    deagle: 0,
+    m4: 0,
+    rpg7: 0,
+    homing: 0,
+    rockets: 0,
     ammo: 0,
     hammer: 1,
     rod: 1,
@@ -138,6 +143,7 @@ import { createWorld } from './src/world.js';
     liveMapOpen: false,
     liveMapCountry: false,
     routeHome: true,
+    zooTicket: false,
     friends: [],
     girlfriendId: null,
     companionId: null,
@@ -228,10 +234,13 @@ import { createWorld } from './src/world.js';
   player.group.position.set(player.x, 0, player.z);
   scene.add(player.group);
   models.applyOutfit(player, OUTFITS[state.outfitIdx] || OUTFITS[0]);
-  if (['pistol', 'smg', 'baton'].includes(state.equippedItem) && (state.inv[state.equippedItem] || 0) > 0) {
+  if (['pistol', 'smg', 'baton', 'deagle', 'm4', 'rpg7', 'homing'].includes(state.equippedItem) && (state.inv[state.equippedItem] || 0) > 0) {
     models.setCharacterWeapon(player, state.equippedItem);
-  } else if (state.equippedItem === 'pistol' || state.equippedItem === 'smg') {
+  } else if (['pistol', 'smg', 'deagle', 'm4', 'rpg7', 'homing'].includes(state.equippedItem)) {
     state.equippedItem = null;
+  }
+  if (world.zoo && world.zoo.gateMesh) {
+    world.zoo.gateMesh.visible = !state.zooTicket;
   }
 
   // Restore Friendships & Companion Link on NPCs
@@ -283,8 +292,13 @@ import { createWorld } from './src/world.js';
     vipTicket: { name: 'VA VIP First-Class Ticket', desc: 'Virtual Airlines VIP lounge flight pass.', usable: false },
     pistol: { name: '9mm Tactical Pistol', desc: 'Semi-auto sidearm (Press X or Click to fire).', usable: true, isWeapon: true },
     smg: { name: 'Compact Rapid SMG', desc: 'Rapid submachine gun (Press X or Click to fire).', usable: true, isWeapon: true },
+    deagle: { name: 'Desert Eagle .50 AE', desc: 'Heavy black-market hand cannon (Press X or Click).', usable: true, isWeapon: true },
+    m4: { name: 'M4 Carbine', desc: 'High-powered assault rifle (Press X or Click).', usable: true, isWeapon: true },
+    rpg7: { name: 'RPG-7 Launcher', desc: 'Unguided explosive rocket launcher (Press X or Click).', usable: true, isWeapon: true },
+    homing: { name: 'Lock-On AA Launcher', desc: 'Homing missile launcher — locks aircraft & helis!', usable: true, isWeapon: true },
     baton: { name: 'Police Baton', desc: 'Close-range baton for self-defense (Press X or Click).', usable: true, isWeapon: true },
-    ammo: { name: '9mm Ammunition', desc: 'Cartridges for Pistol and SMG (Buy at Armory).', usable: false },
+    ammo: { name: 'Ammo Cartridges', desc: 'Rounds for Pistol, SMG, Deagle & M4.', usable: false },
+    rockets: { name: 'Heavy Rockets', desc: 'Warheads for RPG-7 & Lock-On AA Launcher.', usable: false },
     hammer: { name: 'Carpenter Hammer', desc: 'Construction tool for building cottages on island plots.', usable: true },
     rod: { name: 'Fishing Rod', desc: 'Cast near harbor piers, islands, or yacht deck to catch fish.', usable: true },
     tentKit: { name: 'Camping Tent Kit', desc: 'Pitch a survival camping tent outdoors or on islands.', usable: true },
@@ -296,7 +310,7 @@ import { createWorld } from './src/world.js';
   };
 
   function isWeaponEquipped() {
-    return ['pistol', 'smg', 'baton'].includes(state.equippedItem) && (state.inv[state.equippedItem] || 0) > 0;
+    return ['pistol', 'smg', 'baton', 'deagle', 'm4', 'rpg7', 'homing'].includes(state.equippedItem) && (state.inv[state.equippedItem] || 0) > 0;
   }
 
   function updateHud() {
@@ -310,7 +324,9 @@ import { createWorld } from './src/world.js';
     $('weekday').textContent = WEEKDAYS[state.dayIndex] || 'Monday';
     $('active-quest-line').textContent = getStoryQuestText();
     const eqMeta = state.equippedItem ? ITEM_META[state.equippedItem] : null;
-    const ammoTxt = (state.equippedItem === 'pistol' || state.equippedItem === 'smg') ? ` (${state.inv.ammo} ammo)` : '';
+    const ammoTxt = ['pistol', 'smg', 'deagle', 'm4'].includes(state.equippedItem)
+      ? ` (${state.inv.ammo || 0} ammo)`
+      : (['rpg7', 'homing'].includes(state.equippedItem) ? ` (${state.inv.rockets || 0} rockets)` : '');
     $('equipped-chip').textContent = eqMeta ? `Tool: ${eqMeta.name}${ammoTxt}` : 'Tool: None';
     $('btn-fire').classList.toggle('hidden', !isWeaponEquipped());
 
@@ -335,6 +351,14 @@ import { createWorld } from './src/world.js';
         $('wanted-evade-txt').textContent = `POLICE ALERTED (${Math.ceil(dispatchTimer)}s)`;
         $('wanted-evade-bar').style.width = '15%';
         $('wanted-evade-bar').style.background = '#fb923c';
+      } else if (world.noltTaxi.phase === 'driving') {
+        $('wanted-evade-txt').textContent = 'HIDDEN IN NOLT TAXI · LOSING POLICE…';
+        $('wanted-evade-bar').style.width = `${Math.round(state.evadeProgress)}%`;
+        $('wanted-evade-bar').style.background = '#38bdf8';
+      } else if (policeStealthFromTaxi || policeSearchActive) {
+        $('wanted-evade-txt').textContent = 'SEARCHING OLD CAR…';
+        $('wanted-evade-bar').style.width = `${Math.round(state.evadeProgress)}%`;
+        $('wanted-evade-bar').style.background = '#38bdf8';
       } else {
         $('wanted-evade-txt').textContent = state.wanted >= 5
           ? 'TANK & HELI PURSUIT!'
@@ -446,6 +470,16 @@ import { createWorld } from './src/world.js';
   let dispatchTimer = 0;
   let bustTimer = 0;
   let arrestGraceTimer = 0;
+  let policeNotifyCd = 0;
+  let policeBumpCrimeCd = 0;
+  let airWarningTimer = 0;
+  let airChaseActive = false;
+  let lastPlayerCar = null;
+  let policeSearchActive = false;
+  let policeStealthFromTaxi = false;
+  let lastKnownX = 0;
+  let lastKnownZ = 0;
+  let taxiDropoffSafeCd = 0;
   let lastCrimeCityId = 'capital';
   let activeCityId = 'capital';
   let nightLightsPrompted = false;
@@ -690,7 +724,7 @@ import { createWorld } from './src/world.js';
     activeCar.y = surfaceHeightAt(sp.x, sp.z);
     activeCar.speed = 0;
     activeCar.fuel = Math.max(activeCar.fuel, 85);
-    activeCar.health = 100;
+    activeCar.health = activeCar.maxHealth || 100;
     activeCar.heading = world.startHeading;
 
     world.raceRivals.forEach((rv, i) => {
@@ -759,7 +793,7 @@ import { createWorld } from './src/world.js';
     activeCar.y = surfaceHeightAt(-118, 126);
     activeCar.speed = 0;
     activeCar.fuel = 100;
-    activeCar.health = 100;
+    activeCar.health = activeCar.maxHealth || 100;
     activeCar.heading = -Math.PI / 2;
 
     world.kartRivals.forEach((kr, i) => {
@@ -1152,6 +1186,7 @@ import { createWorld } from './src/world.js';
     $('clothes-panel').classList.add('hidden');
     $('cinema-panel').classList.add('hidden');
     $('gunshop-panel').classList.add('hidden');
+    if ($('mafia-panel')) $('mafia-panel').classList.add('hidden');
     $('npc-panel').classList.add('hidden');
     $('missions-modal').classList.add('hidden');
     $('settings-modal').classList.add('hidden');
@@ -1243,22 +1278,26 @@ import { createWorld } from './src/world.js';
     if (state.money < 15) { say('You need $15 for a Nolt Priority Ride.'); return; }
     state.money -= 15;
     const nt = world.noltTaxi;
-    if (Math.hypot(nt.x - player.x, nt.z - player.z) > 130) {
-      nt.x = T.MathUtils.clamp(player.x + 28, -480, 480);
-      nt.z = T.MathUtils.clamp(player.z + 28, -480, 480);
+    if (Math.hypot(nt.x - player.x, nt.z - player.z) > 125) {
+      const rp = world.nearestRoadPoint ? world.nearestRoadPoint(player.x + 38, player.z + 24) : { x: player.x + 28, z: player.z + 28 };
+      nt.x = rp.x;
+      nt.z = rp.z;
     }
     nt.y = surfaceHeightAt(nt.x, nt.z);
     nt.active = true;
     nt.phase = 'coming';
     nt.targetX = x;
     nt.targetZ = z;
+    nt.route = world.findRoadRoute ? world.findRoadRoute(nt.x, nt.z, player.x, player.z) : [{ x: player.x, z: player.z }];
+    nt.routeIdx = 0;
+    nt.speed = 0;
     nt.destName = destName;
     nt.fare = 15;
     sound.playDoor();
     closeAllModals();
     updateHud();
     save();
-    say(`Nolt Priority Ride dispatched ($15) → Destination: ${destName}`);
+    say(`Nolt Priority Ride dispatched ($15) → Coming via roads to pick you up!`);
   }
 
   function cancelNoltTaxi(refund = true) {
@@ -1273,9 +1312,16 @@ import { createWorld } from './src/world.js';
       player.z = nt.z;
       player.y = surfaceHeightAt(player.x, player.z);
       player.group.position.set(player.x, player.y, player.z);
+      if (state.wanted > 0) {
+        policeSearchActive = true;
+        policeStealthFromTaxi = true;
+        taxiDropoffSafeCd = 6.0;
+      }
     }
     nt.active = false;
     nt.phase = 'idle';
+    nt.route = [];
+    nt.routeIdx = 0;
     nt.speed = 0;
     updateHud();
     renderNoltModal();
@@ -1289,6 +1335,11 @@ import { createWorld } from './src/world.js';
       baton: 0,
       pistol: 0,
       smg: 0,
+      deagle: 0,
+      m4: 0,
+      rpg7: 0,
+      homing: 0,
+      rockets: 0,
       ammo: 0,
       hammer: 0,
       rod: 0,
@@ -1645,7 +1696,7 @@ import { createWorld } from './src/world.js';
           if (activeShip) { activeShip.occupied = false; activeShip = null; $('ship-btns').classList.add('hidden'); sound.updateBoat(false, 0); }
           if (activePlane) { activePlane.occupied = false; activePlane = null; $('plane-btns').classList.add('hidden'); sound.updateFlight(false, 0, false); }
           cab.wrecked = false;
-          cab.health = 100;
+          cab.health = cab.maxHealth || 155;
           cab.fuel = Math.max(cab.fuel, 95);
           finishCarBoarding(cab);
           activeWaypoint = { label: 'Metro Cab', x: cab.x, z: cab.z, color: '#facc15' };
@@ -1658,7 +1709,7 @@ import { createWorld } from './src/world.js';
         const jeep = world.cars.find((c) => c.variant === 'jeep') || world.cars[0];
         if (jeep) {
           jeep.x = 0; jeep.z = -92; jeep.y = surfaceHeightAt(0, -92); jeep.heading = Math.PI;
-          jeep.wrecked = false; jeep.health = 100; jeep.fuel = 100;
+          jeep.wrecked = false; jeep.health = jeep.maxHealth || 200; jeep.fuel = 100;
           if (activeCar && activeCar !== jeep) { activeCar.occupied = false; }
           finishCarBoarding(jeep);
         }
@@ -1798,6 +1849,65 @@ import { createWorld } from './src/world.js';
     });
   });
 
+  if ($('btn-close-mafia')) $('btn-close-mafia').onclick = () => $('mafia-panel').classList.add('hidden');
+  document.querySelectorAll('[data-mafia]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      unlockAudioOnce();
+      const item = btn.getAttribute('data-mafia');
+      if (item === 'deagle') {
+        if (state.money < 450) { say('You need $450 for the Desert Eagle .50 AE.'); return; }
+        state.money -= 450;
+        state.inv.deagle = 1;
+        state.inv.ammo = (state.inv.ammo || 0) + 14;
+        state.equippedItem = 'deagle';
+        models.setCharacterWeapon(player, 'deagle');
+        sound.playLatch();
+        say('Bought Desert Eagle .50 AE (+14 Ammo)! Press X or Click to fire.');
+      } else if (item === 'm4') {
+        if (state.money < 950) { say('You need $950 for the M4 Carbine.'); return; }
+        state.money -= 950;
+        state.inv.m4 = 1;
+        state.inv.ammo = (state.inv.ammo || 0) + 45;
+        state.equippedItem = 'm4';
+        models.setCharacterWeapon(player, 'm4');
+        sound.playLatch();
+        say('Bought M4 Carbine Assault Rifle (+45 Ammo)!');
+      } else if (item === 'rpg7') {
+        if (state.money < 1800) { say('You need $1,800 for the RPG-7 Rocket Launcher.'); return; }
+        state.money -= 1800;
+        state.inv.rpg7 = 1;
+        state.inv.rockets = (state.inv.rockets || 0) + 3;
+        state.equippedItem = 'rpg7';
+        models.setCharacterWeapon(player, 'rpg7');
+        sound.playLatch();
+        say('Bought RPG-7 Rocket Launcher (+3 Rockets)! Beware blast radius.');
+      } else if (item === 'homing') {
+        if (state.money < 2600) { say('You need $2,600 for the Lock-On AA Missile Launcher.'); return; }
+        state.money -= 2600;
+        state.inv.homing = 1;
+        state.inv.rockets = (state.inv.rockets || 0) + 3;
+        state.equippedItem = 'homing';
+        models.setCharacterWeapon(player, 'homing');
+        sound.playLockTone();
+        say('Bought Lock-On AA Missile Launcher (+3 Missiles)! Locks helicopters & planes.');
+      } else if (item === 'rockets') {
+        if (state.money < 320) { say('You need $320 for the Heavy Rocket Crate.'); return; }
+        state.money -= 320;
+        state.inv.rockets = (state.inv.rockets || 0) + 4;
+        sound.playCoin();
+        say(`Purchased +4 Heavy Rockets! (Total: ${state.inv.rockets})`);
+      } else if (item === 'ammo') {
+        if (state.money < 120) { say('You need $120 for the Black-Market Ammo Crate.'); return; }
+        state.money -= 120;
+        state.inv.ammo = (state.inv.ammo || 0) + 60;
+        sound.playCoin();
+        say(`Purchased +60 Ammo! (Total: ${state.inv.ammo})`);
+      }
+      updateHud();
+      save();
+    });
+  });
+
   $('btn-close-npc').onclick = () => { $('npc-panel').classList.add('hidden'); activeNpc = null; };
   document.querySelectorAll('[data-social]').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -1899,13 +2009,23 @@ import { createWorld } from './src/world.js';
     if (k === 'm') { toggleMissionsModal(); return; }
     if (k === 'g') { toggleMapZoom(); return; }
     if (k === 'r') {
-      if (activeCar && (activeCar.wrecked || activeCar.health < 99)) {
+      if (activeCar && activeCar.flippedTimer > 0) {
+        activeCar.flippedTimer = 0;
+        activeCar.airPitch = 0;
+        activeCar.airAngVelX = 0;
+        activeCar.group.rotation.x = 0;
+        activeCar.group.rotation.z = 0;
+        activeCar.y += 0.6;
+        say('Vehicle flipped upright!');
+        return;
+      }
+      if (activeCar && (activeCar.wrecked || activeCar.health < (activeCar.maxHealth || 100) - 1)) {
         repairVehicleNow(activeCar, nearRepairGarage ? 35 : 45, nearRepairGarage ? 'MechBot Garage' : 'Roadside MechBot');
         return;
       }
     }
     if (k === 'escape') {
-      const anySub = !['missions-modal', 'phone-modal', 'inventory-modal', 'airline-modal', 'cityhall-modal', 'clothes-panel', 'cinema-panel', 'gunshop-panel', 'npc-panel'].every((id) => $(id).classList.contains('hidden'));
+      const anySub = !['missions-modal', 'phone-modal', 'inventory-modal', 'airline-modal', 'cityhall-modal', 'clothes-panel', 'cinema-panel', 'gunshop-panel', 'mafia-panel', 'npc-panel'].every((id) => !$(id) || $(id).classList.contains('hidden'));
       if (anySub) closeAllModals();
       else toggleSettingsModal();
       return;
@@ -2005,6 +2125,22 @@ import { createWorld } from './src/world.js';
       activeCar.lightsOn = !activeCar.lightsOn;
       $('btn-lights').classList.toggle('active', activeCar.lightsOn);
       say(activeCar.lightsOn ? 'Headlights ON (L)' : 'Headlights OFF (L)');
+    };
+  }
+  if ($('btn-install-nitro')) {
+    $('btn-install-nitro').onclick = () => {
+      unlockAudioOnce();
+      if (!activeCar || !nearRepairGarage) { say('Drive into a MechBot Repair Garage to install Nitro.'); return; }
+      if (activeCar.hasNitro) { say('Nitro Kit already installed! Hold Shift to boost.'); return; }
+      if (state.money < 220) { say('You need $220 to install a Nitro Boost Kit.'); return; }
+      state.money -= 220;
+      activeCar.hasNitro = true;
+      activeCar.nitro = 100;
+      sound.playRepair();
+      $('btn-install-nitro').classList.add('hidden');
+      say('Nitro Boost Kit installed! Hold Shift while driving to unleash boost.');
+      updateHud();
+      save();
     };
   }
   if ($('btn-present-id')) {
@@ -2196,12 +2332,17 @@ import { createWorld } from './src/world.js';
     const lb = $('btn-lights');
     if (lb) lb.classList.toggle('active', !!car.lightsOn);
 
-    if (state.questStep === 1) {
+    if (car.showroomCar && !car._stolenAlarmed) {
+      car._stolenAlarmed = true;
+      addCrime(30, 'Grand Theft Lamborghini');
+      dispatchTimer = Math.max(dispatchTimer, 7.0);
+      say('Showroom alarm triggered! Escape before police arrive!');
+    } else if (state.questStep === 1) {
       state.questStep = 2;
       state.money += 40;
       say(`Driving ${car.name}! (+$40) Visit Home Villa next.`);
     } else {
-      say(`Driving ${car.name} — Space: Drift · L: Lights · Y: FM Radio`);
+      say(`Driving ${car.name} — Space: Drift · L: Lights · Y: FM Radio${car.hasNitro ? ' · Shift: Nitro' : ''}`);
     }
     if (car.variant === 'taxi' && !taxiMission) startTaxiFare();
     updateHud();
@@ -2490,6 +2631,11 @@ import { createWorld } from './src/world.js';
       sound.playLatch();
 
       const wasTaxi = activeCar.variant === 'taxi';
+      lastPlayerCar = activeCar;
+      if (state.wanted > 0 && !policeStealthFromTaxi) {
+        lastKnownX = activeCar.x;
+        lastKnownZ = activeCar.z;
+      }
       activeCar = null;
       if (wasTaxi && taxiMission) {
         say('Left Metro Cab — Return within 60s or fare cancels.');
@@ -2532,6 +2678,22 @@ import { createWorld } from './src/world.js';
     if (near.type === 'clothes_rack') { $('clothes-panel').classList.remove('hidden'); return; }
     if (near.type === 'cinema_screen' || near.type === 'cinema_counter') { $('cinema-panel').classList.remove('hidden'); return; }
     if (near.type === 'gun_shop') { $('gunshop-panel').classList.remove('hidden'); return; }
+    if (near.type === 'mafia_dealer') {
+      if ($('mafia-panel')) $('mafia-panel').classList.remove('hidden');
+      return;
+    }
+    if (near.type === 'zoo_kiosk') {
+      if (state.zooTicket) { say('Your Zoo Ticket is already active — head inside!'); return; }
+      if (state.money < 25) { say('Novaterra City Zoo admission is $25.'); return; }
+      state.money -= 25;
+      state.zooTicket = true;
+      if (world.zoo && world.zoo.gateMesh) world.zoo.gateMesh.visible = false;
+      sound.playCoin();
+      say('City Zoo Ticket purchased ($25)! Gate unlocked — enjoy the wildlife!');
+      updateHud();
+      save();
+      return;
+    }
     if (near.type === 'prison_desk') {
       if (state.inPrison && state.prisonLeft > 0) {
         if (state.money >= 35) { state.money -= 35; releaseFromPrison(true); }
@@ -2737,14 +2899,15 @@ import { createWorld } from './src/world.js';
 
   function repairVehicleNow(car, cost = 35, label = 'MechBot Garage') {
     if (!car) return;
-    if (car.health >= 99 && !car.wrecked) {
+    const maxHp = car.maxHealth || 100;
+    if (car.health >= maxHp - 1 && !car.wrecked) {
       say('Your vehicle is in mint condition!');
       return;
     }
     if (state.money < cost) {
       if (car.wrecked) {
         car.wrecked = false;
-        car.health = 45;
+        car.health = Math.round(maxHp * 0.45);
         sound.playRepair();
         say('Emergency Roadside Tow restored starter power (45% HP)! Visit MechBot Garage later.');
         updateHud();
@@ -2778,7 +2941,7 @@ import { createWorld } from './src/world.js';
     }
     if (zone.upperDecks) {
       for (const ud of zone.upperDecks) {
-        if (curY >= ud.y - 1.2 && x >= ud.minX && x <= ud.maxX && z >= ud.minZ && z <= ud.maxZ) {
+        if (curY >= ud.y - 1.5 && x >= ud.minX && x <= ud.maxX && z >= ud.minZ && z <= ud.maxZ) {
           return ud.y;
         }
       }
@@ -2812,8 +2975,9 @@ import { createWorld } from './src/world.js';
     let rz = z;
     let hit = false;
     const selfY = car ? (car.y || 0) : (player.y || 0);
-    for (let listIdx = 0; listIdx < 2; listIdx++) {
-      const arr = listIdx === 0 ? world.cars : world.trafficCars;
+    const lists = [world.cars, world.trafficCars, world.policePatrols, world.policeBikes || []];
+    for (let listIdx = 0; listIdx < lists.length; listIdx++) {
+      const arr = lists[listIdx];
       for (const other of arr) {
         if (!other || other === car) continue;
         if (Math.abs((other.y || 0) - selfY) > 2.4) continue;
@@ -2829,7 +2993,32 @@ import { createWorld } from './src/world.js';
         }
       }
     }
+    if (world.policeTank && (world.policeTank.active || world.policeTank.returning)) {
+      const tk = world.policeTank;
+      const dx = rx - tk.x;
+      const dz = rz - tk.z;
+      const minD = radius + 2.3;
+      const d2 = dx * dx + dz * dz;
+      if (d2 < minD * minD && d2 > 0.0001) {
+        hit = true;
+        const d = Math.sqrt(d2);
+        rx = tk.x + (dx / d) * minD;
+        rz = tk.z + (dz / d) * minD;
+      }
+    }
     return { x: rx, z: rz, hit };
+  }
+
+  function getDynamicWorldColliders() {
+    const out = [];
+    if (world.zoo && !state.zooTicket && world.zoo.gateCollider) out.push(world.zoo.gateCollider);
+    for (const rb of world.roadblocks || []) {
+      if (rb.active && rb.collider) out.push(rb.collider);
+    }
+    for (const lg of world.spilledLogs || []) {
+      if (lg.active && lg.collider) out.push(lg.collider);
+    }
+    return out;
   }
 
   // Oriented Front+Rear Capsule Collision: ignores grazing empty air near sides & computes true hit normal!
@@ -2848,6 +3037,7 @@ import { createWorld } from './src/world.js';
     const fX = Math.sin(heading);
     const fZ = Math.cos(heading);
     const selfY = car.y || 0;
+    const dynCols = getDynamicWorldColliders();
 
     for (let pass = 0; pass < 2; pass++) {
       const sign = pass === 0 ? 1 : -1;
@@ -2875,16 +3065,37 @@ import { createWorld } from './src/world.js';
         }
       }
 
-      for (let listIdx = 0; listIdx < 3; listIdx++) {
-        const arr = listIdx === 0 ? world.cars : listIdx === 1 ? world.trafficCars : world.policePatrols;
+      for (const b of dynCols) {
+        const cx = T.MathUtils.clamp(px, b.minX, b.maxX);
+        const cz = T.MathUtils.clamp(pz, b.minZ, b.maxZ);
+        const dx = px - cx;
+        const dz = pz - cz;
+        const d2 = dx * dx + dz * dz;
+        if (d2 < probeR * probeR && d2 > 0.00001) {
+          hit = true;
+          const d = Math.sqrt(d2);
+          const nxNorm = dx / d;
+          const nzNorm = dz / d;
+          const push = probeR - d;
+          rx += nxNorm * push;
+          rz += nzNorm * push;
+          normX = nxNorm;
+          normZ = nzNorm;
+          hitWorldX = cx;
+          hitWorldZ = cz;
+        }
+      }
+
+      for (let listIdx = 0; listIdx < 4; listIdx++) {
+        const arr = listIdx === 0 ? world.cars : listIdx === 1 ? world.trafficCars : listIdx === 2 ? world.policePatrols : (world.policeBikes || []);
         for (const other of arr) {
           if (!other || other === car) continue;
           if (Math.abs((other.y || 0) - selfY) > 2.4) continue;
-          // Closest point along other car's spine
+          // Closest point along other vehicle's spine
           const oFx = Math.sin(other.heading || 0);
           const oFz = Math.cos(other.heading || 0);
-          const oHalf = Math.max(0.45, (other.halfL || 2.1) - 0.85);
-          const oRad = Math.min((other.halfW || 1.0) * 0.82, 0.96);
+          const oHalf = Math.max(0.45, (other.halfL || 2.1) - 0.8);
+          const oRad = Math.min((other.halfW || 1.0) * 0.88, 1.02);
           const relX = px - other.x;
           const relZ = pz - other.z;
           const proj = T.MathUtils.clamp(relX * oFx + relZ * oFz, -oHalf, oHalf);
@@ -2900,14 +3111,42 @@ import { createWorld } from './src/world.js';
             const nxNorm = dx / d;
             const nzNorm = dz / d;
             const push = minD - d;
-            rx += nxNorm * push * 0.72;
-            rz += nzNorm * push * 0.72;
+            // Solid non-sticky separation: push both cars apart cleanly!
+            rx += nxNorm * push * 0.65;
+            rz += nzNorm * push * 0.65;
+            if (other.isPoliceUnit) {
+              other.x -= nxNorm * push * 0.55;
+              other.z -= nzNorm * push * 0.55;
+              other.vx = (other.vx || 0) - nxNorm * 6.5;
+              other.vz = (other.vz || 0) - nzNorm * 6.5;
+            }
             normX = nxNorm;
             normZ = nzNorm;
             hitWorldX = ox + nxNorm * oRad;
             hitWorldZ = oz + nzNorm * oRad;
             otherCar = other;
           }
+        }
+      }
+      for (const tk of world.policeTanks || []) {
+        if (!(tk.active || tk.returning)) continue;
+        const dx = px - tk.x;
+        const dz = pz - tk.z;
+        const minD = probeR + 2.1;
+        const d2 = dx * dx + dz * dz;
+        if (d2 < minD * minD && d2 > 0.0001) {
+          hit = true;
+          const d = Math.sqrt(d2);
+          const nxNorm = dx / d;
+          const nzNorm = dz / d;
+          const push = minD - d;
+          rx += nxNorm * push * 0.9;
+          rz += nzNorm * push * 0.9;
+          normX = nxNorm;
+          normZ = nzNorm;
+          hitWorldX = tk.x + nxNorm * 2.1;
+          hitWorldZ = tk.z + nzNorm * 2.1;
+          otherCar = tk;
         }
       }
     }
@@ -3083,7 +3322,7 @@ import { createWorld } from './src/world.js';
       ctx.fill();
     }
 
-    // Police Cruiser & 5-Star Helicopter Blips
+    // Police Cruiser & 5-Star Helicopter / Tank / Roadblock Blips
     if (state.wanted > 0) {
       for (const pc of world.policePatrols) {
         if (pc.disabled) continue;
@@ -3092,16 +3331,35 @@ import { createWorld } from './src/world.js';
         ctx.arc(toMapX(pc.x), toMapY(pc.z), 3.4, 0, Math.PI * 2);
         ctx.fill();
       }
-      if (world.policeHeli.active) {
+      for (const ph of world.policeHelis || [world.policeHeli]) {
+        if (!ph || !ph.active) continue;
         ctx.strokeStyle = '#ef4444';
         ctx.lineWidth = 1.6;
         ctx.beginPath();
-        ctx.arc(toMapX(world.policeHeli.x), toMapY(world.policeHeli.z), 5, 0, Math.PI * 2);
+        ctx.arc(toMapX(ph.x), toMapY(ph.z), 5, 0, Math.PI * 2);
         ctx.stroke();
       }
-      if (world.policeTank && world.policeTank.active) {
+      for (const tk of world.policeTanks || (world.policeTank ? [world.policeTank] : [])) {
+        if (!tk || !tk.active) continue;
         ctx.fillStyle = '#ef4444';
-        ctx.fillRect(toMapX(world.policeTank.x) - 4, toMapY(world.policeTank.z) - 4, 8, 8);
+        ctx.fillRect(toMapX(tk.x) - 4, toMapY(tk.z) - 4, 8, 8);
+      }
+      ctx.fillStyle = '#f97316';
+      for (const rb of world.roadblocks || []) {
+        if (!rb.active) continue;
+        ctx.fillRect(toMapX(rb.x) - 2.5, toMapY(rb.z) - 2.5, 5, 5);
+      }
+    }
+    if (world.zoo) {
+      ctx.fillStyle = '#4ade80';
+      ctx.fillText('Z', toMapX(world.zoo.x) - 3, toMapY(world.zoo.z) + 3);
+    }
+    if (world.mafiaDealers) {
+      ctx.fillStyle = '#b91c1c';
+      for (const md of world.mafiaDealers) {
+        ctx.beginPath();
+        ctx.arc(toMapX(md.x), toMapY(md.z), 2.5, 0, Math.PI * 2);
+        ctx.fill();
       }
     }
     if (world.flyableHelis) {
@@ -3230,7 +3488,202 @@ import { createWorld } from './src/world.js';
     b.mesh.visible = true;
   }
 
-  function addCrime(pts, charge, forcedCityId = null) {
+  // Dodgeable glowing tracer missiles for airspace helicopter chases
+  const airMissiles = [];
+  const missileGeo = new T.SphereGeometry(0.45, 8, 6);
+  const missileMat = new T.MeshBasicMaterial({ color: 0xf97316 });
+  for (let i = 0; i < 12; i++) {
+    const mm = new T.Mesh(missileGeo, missileMat);
+    mm.visible = false;
+    scene.add(mm);
+    airMissiles.push({ mesh: mm, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, life: 0 });
+  }
+  let missileCursor = 0;
+
+  function spawnAirMissile(x, y, z, targetX, targetY, targetZ) {
+    const m = airMissiles[missileCursor];
+    missileCursor = (missileCursor + 1) % airMissiles.length;
+    const dx = targetX - x;
+    const dy = targetY - y;
+    const dz = targetZ - z;
+    const len = Math.hypot(dx, dy, dz) || 1;
+    const spd = 34; // Intentionally dodgeable relative to plane cruising speed!
+    m.x = x; m.y = y; m.z = z;
+    m.vx = (dx / len) * spd;
+    m.vy = (dy / len) * spd;
+    m.vz = (dz / len) * spd;
+    m.life = 4.2;
+    m.mesh.position.set(x, y, z);
+    m.mesh.visible = true;
+    sound.playMissileLaunch();
+  }
+
+  // Player RPG-7 & Lock-On AA Homing Rockets pool
+  const playerRockets = [];
+  const pRocketGeo = new T.CylinderGeometry(0.11, 0.16, 1.05, 8);
+  pRocketGeo.rotateX(Math.PI / 2);
+  const pRocketMat = new T.MeshStandardMaterial({ color: 0xef4444, emissive: 0xf97316, emissiveIntensity: 1.4 });
+  for (let i = 0; i < 10; i++) {
+    const rm = new T.Mesh(pRocketGeo, pRocketMat);
+    rm.visible = false;
+    scene.add(rm);
+    playerRockets.push({ mesh: rm, active: false, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, life: 0, homing: false, target: null });
+  }
+  let pRocketCursor = 0;
+
+  function findLockTarget(ox, oy, oz) {
+    let best = null;
+    let bestD = 160;
+    const cands = [
+      ...(world.policeHelis || []),
+      ...(world.airHelis || []),
+      ...(world.flyablePlanes || []),
+    ];
+    for (const c of cands) {
+      if (!c) continue;
+      if ('active' in c && !c.active) continue;
+      if (c.downTimer > 0) continue;
+      const d = Math.hypot(c.x - ox, (c.y || 0) - oy, c.z - oz);
+      if (d < bestD && d > 4) {
+        bestD = d;
+        best = c;
+      }
+    }
+    return best;
+  }
+
+  function triggerExplosion(x, y, z, radius = 14) {
+    sound.playExplosion();
+    crashShake = Math.min(1.0, crashShake + 0.9);
+    crashFlash = Math.min(1.0, crashFlash + 0.65);
+    for (let i = 0; i < 28; i++) {
+      const col = i % 3 === 0 ? 0xfbbf24 : (i % 2 === 0 ? 0xf97316 : 0x1e293b);
+      world.spawnParticle(
+        x + (Math.random() - 0.5) * 2.2,
+        y + 0.8 + Math.random() * 1.4,
+        z + (Math.random() - 0.5) * 2.2,
+        (Math.random() - 0.5) * 14,
+        3.5 + Math.random() * 9.5,
+        (Math.random() - 0.5) * 14,
+        col,
+        0.65 + Math.random() * 0.65,
+        0.85 + Math.random() * 0.85
+      );
+    }
+    if (Math.hypot(player.x - x, player.z - z) < radius) {
+      if (activeCar) {
+        activeCar.health = Math.max(0, activeCar.health - 55);
+        if (activeCar.health <= 0) activeCar.wrecked = true;
+      } else if (!activeInterior) {
+        applyPlayerDamage(45, 'Explosion Blast');
+      }
+    }
+    for (const arr of [world.cars, world.policePatrols]) {
+      for (const v of arr) {
+        const d = Math.hypot(v.x - x, v.z - z);
+        if (d < radius && d > 0.5) {
+          const sx = (v.x - x) / d;
+          const sz = (v.z - z) / d;
+          if (v.isPoliceUnit) {
+            v.vx = sx * 14;
+            v.vz = sz * 14;
+            v.speed = -4;
+          }
+          if ('health' in v && v !== activeCar) {
+            v.health = Math.max(0, v.health - 85);
+            if (v.health <= 0) v.wrecked = true;
+            if (v.isFuelTanker && !v.exploded && v.fuseTimer <= 0) v.fuseTimer = 1.6;
+            if (v.isLogHauler && !v.logsSpilled) spillLogsFromTruck(v);
+          }
+        }
+      }
+    }
+    for (const arr of [world.npcs, world.policeOfficers]) {
+      for (const a of arr) {
+        if (!a.dead && !a.companionActive && Math.hypot(a.x - x, a.z - z) < radius * 0.85) {
+          hitActor(a, 120, a.isCop ? 'Explosive Attack on Police' : 'Explosive Blast');
+        }
+      }
+    }
+  }
+
+  function spillLogsFromTruck(tc) {
+    if (!tc || tc.logsSpilled) return;
+    tc.logsSpilled = true;
+    sound.playLogCrash();
+    let placed = 0;
+    const perpX = Math.cos(tc.heading || 0);
+    const perpZ = -Math.sin(tc.heading || 0);
+    const fwdX = Math.sin(tc.heading || 0);
+    const fwdZ = Math.cos(tc.heading || 0);
+    for (const lg of world.spilledLogs || []) {
+      if (placed >= 6) break;
+      if (lg.active) continue;
+      const spread = (placed - 2.5) * 2.2;
+      const back = -1.5 - (placed % 2) * 2.4;
+      const lx = tc.x + fwdX * back + perpX * spread;
+      const lz = tc.z + fwdZ * back + perpZ * spread;
+      const ly = surfaceHeightAt(lx, lz);
+      lg.active = true;
+      lg.x = lx;
+      lg.y = ly;
+      lg.z = lz;
+      lg.yaw = (tc.heading || 0) + (Math.random() - 0.5) * 0.9;
+      lg.mesh.position.set(lx, ly + 0.35, lz);
+      lg.mesh.rotation.set(0, lg.yaw, 0);
+      lg.mesh.visible = true;
+      lg.collider = { minX: lx - 2.2, maxX: lx + 2.2, minZ: lz - 0.85, maxZ: lz + 0.85 };
+      placed += 1;
+    }
+    say('Timber logs spilled across the road — pursuers blocked!');
+  }
+
+  let roadblockCursor = 0;
+  function deployRoadblocksAhead(px, pz, heading) {
+    const pool = world.roadblocks || [];
+    if (!pool.length) return;
+    const activeCount = pool.filter((r) => r.active).length;
+    if (activeCount >= 4) return;
+    const fx = Math.sin(heading);
+    const fz = Math.cos(heading);
+    const rx = Math.cos(heading);
+    const rz = -Math.sin(heading);
+    const dist = 54;
+    for (let i = 0; i < 2; i++) {
+      const rb = pool[roadblockCursor];
+      roadblockCursor = (roadblockCursor + 1) % pool.length;
+      const bx = T.MathUtils.clamp(px + fx * dist + rx * (i === 0 ? -4.2 : 4.2), -980, 980);
+      const bz = T.MathUtils.clamp(pz + fz * dist + rz * (i === 0 ? -4.2 : 4.2), -980, 980);
+      if (!isWalkableLand(bx, bz)) continue;
+      const by = surfaceHeightAt(bx, bz);
+      rb.active = true;
+      rb.x = bx;
+      rb.y = by;
+      rb.z = bz;
+      rb.yaw = heading + (i === 0 ? 0.25 : -0.25);
+      rb.mesh.position.set(bx, by, bz);
+      rb.mesh.rotation.set(0, rb.yaw, 0);
+      rb.mesh.visible = true;
+      rb.collider = { minX: bx - 2.5, maxX: bx + 2.5, minZ: bz - 1.1, maxZ: bz + 1.1 };
+    }
+  }
+
+  function clearRoadblocks() {
+    for (const rb of world.roadblocks || []) {
+      rb.active = false;
+      rb.mesh.visible = false;
+      rb.collider = null;
+    }
+  }
+
+  function sayPoliceQuiet(msg, minGap = 8.0) {
+    if (policeNotifyCd <= 0) {
+      policeNotifyCd = minGap;
+      say(msg);
+    }
+  }
+
+  function addCrime(pts, charge, forcedCityId = null, maxStars = 5) {
     if (state.inPrison) return;
     const cityObj = forcedCityId
       ? world.cities.find((c) => c.id === forcedCityId)
@@ -3238,8 +3691,15 @@ import { createWorld } from './src/world.js';
     const cid = cityObj ? cityObj.id : 'capital';
     lastCrimeCityId = cid;
     if (charge && !state.charges.includes(charge)) state.charges.push(charge);
-    state.wantedScore = Math.min(300, (state.wantedScore || 0) + pts);
+
+    const maxScoreByCap = maxStars <= 1 ? 35 : maxStars === 2 ? 78 : maxStars === 3 ? 132 : maxStars === 4 ? 198 : 300;
+    state.wantedScore = Math.min(maxScoreByCap, Math.min(300, (state.wantedScore || 0) + pts));
     state.evadeProgress = 0;
+    policeSearchActive = false;
+    policeStealthFromTaxi = false;
+    taxiDropoffSafeCd = 0;
+    lastKnownX = player.x;
+    lastKnownZ = player.z;
     const prev = state.wanted;
     let next = 0;
     if (state.wantedScore >= 210) next = 5;
@@ -3247,11 +3707,11 @@ import { createWorld } from './src/world.js';
     else if (state.wantedScore >= 85) next = 3;
     else if (state.wantedScore >= 40) next = 2;
     else if (state.wantedScore >= 12) next = 1;
-    state.wanted = next;
+    state.wanted = Math.min(maxStars, Math.max(prev, next));
 
     // Save 12-hour (half game day) memory record for THIS city!
     state.cityCrimes[cid] = {
-      wanted: next,
+      wanted: state.wanted,
       wantedScore: state.wantedScore,
       charges: [...state.charges],
       expireAtHours: (state.totalHours || 0) + 12,
@@ -3266,13 +3726,18 @@ import { createWorld } from './src/world.js';
       if (!cop.dead && cop.cityId === cid) nearCop = Math.min(nearCop, Math.hypot(cop.x - player.x, cop.z - player.z));
     }
     if (prev === 0) arrestGraceTimer = Math.max(arrestGraceTimer, 4.0);
-    else arrestGraceTimer = Math.max(arrestGraceTimer, 2.0);
+    else arrestGraceTimer = Math.max(arrestGraceTimer, 2.2);
     if (nearCop > 38 && prev === 0) {
-      dispatchTimer = 4.5 + Math.random() * 2.5;
-      say(`Crime reported in ${cityObj ? cityObj.name : cid} — Police dispatched soon!`);
-    } else if (next > prev) {
+      dispatchTimer = 6.5 + Math.random() * 2.5;
+      sayPoliceQuiet(`Crime reported in ${cityObj ? cityObj.name : cid} — Police dispatched soon!`, 8.5);
+    } else if (state.wanted > prev) {
       dispatchTimer = 0;
-      say(next >= 5 ? 'WANTED ★★★★★ — Police Tank & Helicopter Deployed!' : `WANTED ${'★'.repeat(next)} in ${cityObj ? cityObj.name : cid} — Leave city to escape!`);
+      sayPoliceQuiet(
+        state.wanted >= 5
+          ? 'WANTED ★★★★★ — Police Tank & Helicopter Deployed!'
+          : `WANTED ${'★'.repeat(state.wanted)} in ${cityObj ? cityObj.name : cid} — Leave city to escape!`,
+        8.0
+      );
     }
     updateHud();
   }
@@ -3344,16 +3809,7 @@ import { createWorld } from './src/world.js';
       return;
     }
 
-    if ((state.inv.ammo || 0) <= 0) {
-      say('Out of Ammo! Buy Ammo Boxes at Novaterra Armory or Police HQ.');
-      return;
-    }
-    state.inv.ammo -= 1;
-    fireCooldown = eq === 'smg' ? 0.12 : 0.28;
-    sound.playShot(eq);
-    updateHud();
-
-    let fx, fz;
+    let fx, fz, fy = 0;
     if (activeInterior) {
       fx = -Math.sin(camYaw);
       fz = -Math.cos(camYaw);
@@ -3361,8 +3817,69 @@ import { createWorld } from './src/world.js';
       fx = Math.sin(player.heading);
       fz = Math.cos(player.heading);
     }
-    spawnBullet(player.x + fx * 0.7, player.y + 1.38, player.z + fz * 0.7, fx, 0, fz, false, eq === 'smg' ? 36 : 54);
-    addCrime(14, 'Unlawful Weapon Discharge');
+
+    if (eq === 'rpg7' || eq === 'homing') {
+      if ((state.inv.rockets || 0) <= 0) {
+        say('Out of Rockets! Buy a Heavy Rocket Crate from a back-alley Mafia Dealer.');
+        return;
+      }
+      const isHoming = eq === 'homing';
+      const target = isHoming ? findLockTarget(player.x, player.y + 1.5, player.z) : null;
+      if (isHoming && !target) {
+        say('No aircraft or helicopter in lock-on range (160m)!');
+        return;
+      }
+      state.inv.rockets -= 1;
+      fireCooldown = isHoming ? 1.15 : 0.95;
+      sound.playShot(eq);
+      if (isHoming) sound.playLockTone();
+      const rk = playerRockets[pRocketCursor];
+      pRocketCursor = (pRocketCursor + 1) % playerRockets.length;
+      rk.active = true;
+      rk.homing = isHoming;
+      rk.target = target;
+      rk.x = player.x + fx * 1.1;
+      rk.y = player.y + 1.55;
+      rk.z = player.z + fz * 1.1;
+      const spd = isHoming ? 42 : 38;
+      if (target) {
+        const dx = target.x - rk.x;
+        const dy = (target.y + 1.0) - rk.y;
+        const dz = target.z - rk.z;
+        const len = Math.hypot(dx, dy, dz) || 1;
+        rk.vx = (dx / len) * spd;
+        rk.vy = (dy / len) * spd;
+        rk.vz = (dz / len) * spd;
+      } else {
+        rk.vx = fx * spd;
+        rk.vy = 1.6;
+        rk.vz = fz * spd;
+      }
+      rk.life = isHoming ? 5.5 : 3.2;
+      rk.mesh.position.set(rk.x, rk.y, rk.z);
+      rk.mesh.lookAt(rk.x + rk.vx, rk.y + rk.vy, rk.z + rk.vz);
+      rk.mesh.visible = true;
+      const prevW = state.wanted;
+      addCrime(35, isHoming ? 'Anti-Air Missile Launch' : 'RPG-7 Explosive Discharge');
+      if (prevW === 0) dispatchTimer = Math.max(dispatchTimer, 6.5 + Math.random() * 2.5);
+      updateHud();
+      return;
+    }
+
+    if ((state.inv.ammo || 0) <= 0) {
+      say('Out of Ammo! Buy Ammo Boxes at Novaterra Armory or a Mafia Dealer.');
+      return;
+    }
+    state.inv.ammo -= 1;
+    fireCooldown = eq === 'smg' ? 0.12 : (eq === 'm4' ? 0.11 : (eq === 'deagle' ? 0.42 : 0.28));
+    const dmg = eq === 'deagle' ? 85 : (eq === 'm4' ? 48 : (eq === 'smg' ? 36 : 54));
+    sound.playShot(eq);
+    updateHud();
+
+    spawnBullet(player.x + fx * 0.7, player.y + 1.38, player.z + fz * 0.7, fx, fy, fz, false, dmg);
+    const prevW = state.wanted;
+    addCrime(eq === 'deagle' || eq === 'm4' ? 18 : 14, 'Unlawful Weapon Discharge');
+    if (prevW === 0) dispatchTimer = Math.max(dispatchTimer, 6.5 + Math.random() * 2.5);
   }
 
   function updateBullets(dt) {
@@ -3380,7 +3897,7 @@ import { createWorld } from './src/world.js';
           b.mesh.visible = false;
           if (activeCar) {
             // Very low bullet damage to car body per request!
-            activeCar.health = Math.max(0, activeCar.health - 1.5);
+            activeCar.health = Math.max(0, activeCar.health - 0.9);
             if (activeCar.health <= 0 && !activeCar.wrecked) {
               activeCar.wrecked = true;
               sound.playEngineStall();
@@ -3404,6 +3921,103 @@ import { createWorld } from './src/world.js';
           if (hit) break;
         }
         if (hit) b.mesh.visible = false;
+      }
+    }
+    // Update dodgeable airspace missiles with smoke trails!
+    for (const m of airMissiles) {
+      if (!m.mesh.visible) continue;
+      m.life -= dt;
+      if (m.life <= 0) { m.mesh.visible = false; continue; }
+      // Mild gentle guidance only early so banking/turning dodges easily!
+      if (activePlane && m.life > 3.1) {
+        const dx = activePlane.x - m.x;
+        const dy = (activePlane.y + 1.0) - m.y;
+        const dz = activePlane.z - m.z;
+        const len = Math.hypot(dx, dy, dz) || 1;
+        m.vx = T.MathUtils.lerp(m.vx, (dx / len) * 34, dt * 0.65);
+        m.vy = T.MathUtils.lerp(m.vy, (dy / len) * 34, dt * 0.65);
+        m.vz = T.MathUtils.lerp(m.vz, (dz / len) * 34, dt * 0.65);
+      }
+      m.x += m.vx * dt;
+      m.y += m.vy * dt;
+      m.z += m.vz * dt;
+      m.mesh.position.set(m.x, m.y, m.z);
+      if (Math.random() < 0.55) {
+        world.spawnParticle(m.x, m.y, m.z, 0, 0.2, 0, 0xfbbf24, 0.36, 0.72);
+      }
+      if (activePlane && Math.hypot(m.x - activePlane.x, m.y - (activePlane.y + 1.0), m.z - activePlane.z) < 3.4) {
+        m.mesh.visible = false;
+        activePlane.health = Math.max(20, activePlane.health - 9);
+        crashShake = Math.min(0.7, crashShake + 0.45);
+        sound.playCrash(0.55);
+        world.spawnParticle(m.x, m.y, m.z, 0, 1.5, 0, 0xf97316, 0.5, 1.5);
+        sayPoliceQuiet('Missile grazed your wing! Bank or climb to evade!', 5.0);
+      }
+    }
+
+    // Update Player RPG-7 & Lock-On AA Homing Rockets!
+    for (const rk of playerRockets) {
+      if (!rk.active) continue;
+      rk.life -= dt;
+      if (rk.life <= 0) {
+        rk.active = false;
+        rk.mesh.visible = false;
+        triggerExplosion(rk.x, rk.y, rk.z, 13);
+        continue;
+      }
+      if (rk.homing && rk.target) {
+        const tgt = rk.target;
+        const dx = tgt.x - rk.x;
+        const dy = (tgt.y + 1.0) - rk.y;
+        const dz = tgt.z - rk.z;
+        const dist = Math.hypot(dx, dy, dz) || 1;
+        const spd = 46;
+        rk.vx = (dx / dist) * spd;
+        rk.vy = (dy / dist) * spd;
+        rk.vz = (dz / dist) * spd;
+        if (dist < 4.5) {
+          rk.active = false;
+          rk.mesh.visible = false;
+          triggerExplosion(tgt.x, tgt.y, tgt.z, 16);
+          if ('downTimer' in tgt) {
+            tgt.downTimer = 28;
+            tgt.active = false;
+            tgt.group.visible = false;
+            say('Direct AA Missile Hit! Police helicopter downed!');
+          } else {
+            say('Direct AA Missile Hit on target!');
+          }
+          continue;
+        }
+      } else {
+        rk.vy -= 1.8 * dt;
+      }
+      rk.x += rk.vx * dt;
+      rk.y += rk.vy * dt;
+      rk.z += rk.vz * dt;
+      rk.mesh.position.set(rk.x, rk.y, rk.z);
+      rk.mesh.lookAt(rk.x + rk.vx, rk.y + rk.vy, rk.z + rk.vz);
+      if (Math.random() < 0.7) {
+        world.spawnParticle(rk.x, rk.y, rk.z, 0, 0.3, 0, 0xd6d3d1, 0.42, 0.72);
+      }
+      const gy = surfaceHeightAt(rk.x, rk.z);
+      let impact = rk.y <= gy + 0.35;
+      if (!impact && !rk.homing) {
+        for (const arr of [world.cars, world.policePatrols, world.policeTanks || []]) {
+          for (const v of arr) {
+            if (!v || (v.active === false && !v.variant)) continue;
+            if (Math.hypot(rk.x - v.x, rk.z - v.z) < 2.6 && Math.abs(rk.y - ((v.y || 0) + 1.2)) < 2.2) {
+              impact = true;
+              break;
+            }
+          }
+          if (impact) break;
+        }
+      }
+      if (impact) {
+        rk.active = false;
+        rk.mesh.visible = false;
+        triggerExplosion(rk.x, rk.y, rk.z, 15);
       }
     }
   }
@@ -3466,48 +4080,138 @@ import { createWorld } from './src/world.js';
     let nearestDist = 999;
     let beingPinnedByPolice = false;
 
-    // 2. City-Scoped Police Patrol Cruisers (RAMMING + Fair Escape — NEVER instant arrest on bump!)
-    for (const pc of world.policePatrols) {
+    if (policeNotifyCd > 0) policeNotifyCd = Math.max(0, policeNotifyCd - dt);
+    if (policeBumpCrimeCd > 0) policeBumpCrimeCd = Math.max(0, policeBumpCrimeCd - dt);
+    if (taxiDropoffSafeCd > 0) taxiDropoffSafeCd = Math.max(0, taxiDropoffSafeCd - dt);
+
+    // Taxi stealth: police CANNOT detect the player inside Nolt Taxi OR after drop-off!
+    // They instead circle & search around the player's last known car/spot until stars fade.
+    const inNoltRide = world.noltTaxi.phase === 'driving';
+    const playerHiddenFromPolice = inNoltRide || policeStealthFromTaxi || policeSearchActive;
+    if (wanted > 0 && !playerHiddenFromPolice && !activeInterior) {
+      lastKnownX = tx;
+      lastKnownZ = tz;
+    }
+    const searchX = lastPlayerCar && (inNoltRide || policeStealthFromTaxi) ? lastPlayerCar.x : lastKnownX;
+    const searchZ = lastPlayerCar && (inNoltRide || policeStealthFromTaxi) ? lastPlayerCar.z : lastKnownZ;
+
+    // 2. City-Scoped Police Patrol Cruisers (Solid non-sticky bounce, road-grid patrol, return to station & dismount!)
+    const allUnits = world.policePatrols;
+    for (let pi = 0; pi < allUnits.length; pi++) {
+      const pc = allUnits[pi];
       if (pc.shootCd > 0) pc.shootCd -= dt;
       if (pc.hitCd > 0) pc.hitCd = Math.max(0, pc.hitCd - dt);
-      const isThisCity = activeCityId === pc.cityId;
+      const isThisCity = activeCityId === pc.cityId || (playerHiddenFromPolice && Math.hypot(searchX - pc.cityCx, searchZ - pc.cityCz) <= pc.cityRadius + 24);
       const chasing = wanted > 0 && isThisCity && !activeInterior && !state.inPrison && !activePlane && !activeHeli;
+      const searchingOldCar = chasing && playerHiddenFromPolice;
+      if (chasing) pc.returning = true;
       if (pc.policeBarL) pc.policeBarL.emissiveIntensity = (chasing && blinkA) ? 2.4 : 0.15;
       if (pc.policeBarR) pc.policeBarR.emissiveIntensity = (chasing && !blinkA) ? 2.4 : 0.15;
 
       let goalX, goalZ, targetSpd;
-      if (chasing) {
+      if (searchingOldCar) {
+        // Circle around the old car / last known spot searching for the suspect!
+        const ang = elapsed * 0.68 + pi * 2.1;
+        goalX = searchX + Math.cos(ang) * 14.5;
+        goalZ = searchZ + Math.sin(ang) * 14.5;
+        targetSpd = 10.5;
+        pc.dismounted = false;
+      } else if (chasing) {
         goalX = tx;
         goalZ = tz;
         const d = Math.hypot(goalX - pc.x, goalZ - pc.z);
         nearestDist = Math.min(nearestDist, d);
-        // Intentionally slower than average player cars (maxSpeed 44-48 vs 60-71!)
-        targetSpd = d > 10 ? Math.min(pc.maxSpeed * 0.72, 20 + wanted * 2.5) : (d > 4.2 ? 12 : 0);
-        // Police ramming bump when close — gives brief grace so player can always escape!
-        if (activeCar && d < 3.9 && pc.hitCd <= 0 && Math.abs(pc.speed) > 6) {
-          pc.hitCd = 1.6;
-          arrestGraceTimer = Math.max(arrestGraceTimer, 2.8);
-          activeCar.health = Math.max(0, activeCar.health - 2.5);
+        targetSpd = d > 11 ? Math.min(pc.maxSpeed * 0.88, 28 + wanted * 4.2) : (d > 6.5 ? 11 : 0);
+
+        // Realistic non-sticky bumper impulse when police hit player car!
+        if (activeCar && d < 4.1 && pc.hitCd <= 0 && Math.abs(pc.speed) > 4) {
+          pc.hitCd = 1.8;
+          arrestGraceTimer = Math.max(arrestGraceTimer, 3.0);
+          const sepX = (activeCar.x - pc.x) / (d || 1);
+          const sepZ = (activeCar.z - pc.z) / (d || 1);
+          activeCar.x += sepX * 1.45;
+          activeCar.z += sepZ * 1.45;
+          pc.x -= sepX * 1.15;
+          pc.z -= sepZ * 1.15;
+          pc.speed = -4.5; // Rebound backward instead of gluing!
+          pc.vx = -sepX * 6;
+          pc.vz = -sepZ * 6;
+          activeCar.health = Math.max(0, activeCar.health - 1.2);
           crashShake = Math.min(0.55, crashShake + 0.3);
-          sound.playCrash(0.4);
-          activeCar.x += Math.sin(pc.heading) * 1.1;
-          activeCar.z += Math.cos(pc.heading) * 1.1;
+          sound.playCrash(0.42);
         }
-        // Only counts as pinned when police sit right beside a STOPPED car!
+        // Dismounted visible officer steps out when cruiser stops near player!
+        const dmCop = (world.dismountedCops || [])[pi];
+        if (d < 24 && Math.abs(pc.speed) < 4.5 && !playerHiddenFromPolice) {
+          pc.dismounted = true;
+          if (dmCop) {
+            if (!dmCop.active) {
+              dmCop.active = true;
+              dmCop.x = pc.x + Math.cos(pc.heading) * 2.1;
+              dmCop.z = pc.z - Math.sin(pc.heading) * 2.1;
+              dmCop.y = surfaceHeightAt(dmCop.x, dmCop.z);
+              dmCop.group.visible = true;
+            }
+            const cdx = tx - dmCop.x;
+            const cdz = tz - dmCop.z;
+            const cd = Math.hypot(cdx, cdz) || 1;
+            dmCop.heading = Math.atan2(cdx, cdz);
+            if (cd > 6) {
+              dmCop.x += (cdx / cd) * 4.4 * dt;
+              dmCop.z += (cdz / cd) * 4.4 * dt;
+              const sw = Math.sin(elapsed * 11) * 0.45;
+              if (dmCop.ll) dmCop.ll.rotation.x = sw;
+              if (dmCop.lr) dmCop.lr.rotation.x = -sw;
+            }
+            dmCop.y = surfaceHeightAt(dmCop.x, dmCop.z);
+            dmCop.group.position.set(dmCop.x, dmCop.y, dmCop.z);
+            dmCop.group.rotation.y = dmCop.heading;
+            dmCop.shootCd -= dt;
+            if (cd < 26 && dmCop.shootCd <= 0) {
+              dmCop.shootCd = 1.9;
+              spawnBullet(dmCop.x, dmCop.y + 1.35, dmCop.z, cdx / cd, 0, cdz / cd, true, 5);
+            }
+          } else if (pc.shootCd <= 0) {
+            pc.shootCd = 2.4;
+            const dxS = tx - pc.x;
+            const dzS = tz - pc.z;
+            const lS = Math.hypot(dxS, dzS) || 1;
+            spawnBullet(pc.x + (dxS / lS) * 1.6, pc.y + 1.25, pc.z + (dzS / lS) * 1.6, dxS / lS, 0, dzS / lS, true, 5);
+          }
+        } else {
+          pc.dismounted = false;
+          if (dmCop && dmCop.active) {
+            dmCop.active = false;
+            dmCop.group.visible = false;
+          }
+        }
+
         if (d < 4.4 && pxSpeed < 4.2 && !activePlane && !activeShip && !activeHeli) {
           beingPinnedByPolice = true;
         }
+      } else if (pc.returning) {
+        // Drive smoothly BACK to Police Station when stars clear!
+        goalX = pc.stationX ?? pc.homeX;
+        goalZ = pc.stationZ ?? pc.homeZ;
+        const dHome = Math.hypot(goalX - pc.x, goalZ - pc.z);
+        targetSpd = dHome > 4 ? 11.5 : 0;
+        if (dHome < 5.5) pc.returning = false;
       } else {
-        const ang = elapsed * 0.18 + pc.patrolIdx * 2.1;
-        goalX = pc.cityCx + Math.cos(ang) * Math.min(42, pc.cityRadius * 0.45);
-        goalZ = pc.cityCz + Math.sin(ang) * Math.min(42, pc.cityRadius * 0.45);
-        targetSpd = 6.5;
+        // Road-only rectangular patrol (NEVER drives across plazas or grass!)
+        const wps = pc.roadWps;
+        const wp = wps && wps.length ? wps[pc.wpIdx % wps.length] : { x: pc.cityCx + 34, z: pc.cityCz };
+        goalX = wp.x;
+        goalZ = wp.z;
+        if (Math.hypot(goalX - pc.x, goalZ - pc.z) < 4.5 && wps) {
+          pc.wpIdx = (pc.wpIdx + 1) % wps.length;
+        }
+        targetSpd = 8.2;
       }
 
       const dx = goalX - pc.x;
       const dz = goalZ - pc.z;
       const dist = Math.hypot(dx, dz);
-      if (dist > 1.5) {
+      if (dist > 1.8) {
         const desH = Math.atan2(dx, dz);
         let diff = desH - pc.heading;
         while (diff > Math.PI) diff -= Math.PI * 2;
@@ -3515,8 +4219,11 @@ import { createWorld } from './src/world.js';
         pc.heading += diff * Math.min(1, dt * 4.2);
       }
       pc.speed = T.MathUtils.damp(pc.speed, targetSpd, 4.5, dt);
-      let nx = pc.x + Math.sin(pc.heading) * pc.speed * dt;
-      let nz = pc.z + Math.cos(pc.heading) * pc.speed * dt;
+      let nx = pc.x + (Math.sin(pc.heading) * pc.speed + (pc.vx || 0)) * dt;
+      let nz = pc.z + (Math.cos(pc.heading) * pc.speed + (pc.vz || 0)) * dt;
+      pc.vx = (pc.vx || 0) * Math.pow(0.08, dt);
+      pc.vz = (pc.vz || 0) * Math.pow(0.08, dt);
+
       // Keep every police car strictly inside its OWN city boundary!
       const dcX = nx - pc.cityCx;
       const dcZ = nz - pc.cityCz;
@@ -3526,17 +4233,111 @@ import { createWorld } from './src/world.js';
         nz = pc.cityCz + (dcZ / dcDist) * (pc.cityRadius + 8);
         pc.heading += 1.4;
       }
-      const colP = resolveRectColliders(nx, nz, 1.3, world.getCollidersNear(nx, nz));
+      const colP = resolveRectColliders(nx, nz, 1.35, [...world.getCollidersNear(nx, nz), ...getDynamicWorldColliders()]);
       if (isWalkableLand(colP.x, colP.z)) {
+        if (colP.hit) pc.speed *= 0.35;
         pc.x = colP.x;
         pc.z = colP.z;
       } else {
         pc.heading += 1.2;
       }
+
+      // Solid Police-vs-Police & Police-vs-Traffic separation so vehicles NEVER overlap!
+      for (let pj = 0; pj < pi; pj++) {
+        const other = allUnits[pj];
+        const sx = pc.x - other.x;
+        const sz = pc.z - other.z;
+        const sd = Math.hypot(sx, sz);
+        if (sd < 4.2 && sd > 0.01) {
+          const push = (4.2 - sd) * 0.5;
+          pc.x += (sx / sd) * push;
+          pc.z += (sz / sd) * push;
+          other.x -= (sx / sd) * push;
+          other.z -= (sz / sd) * push;
+        }
+      }
+      for (const tc of world.trafficCars) {
+        const sx = pc.x - tc.x;
+        const sz = pc.z - tc.z;
+        const sd = Math.hypot(sx, sz);
+        const minD = tc.isBus ? 4.8 : 3.6;
+        if (sd < minD && sd > 0.01) {
+          const push = (minD - sd) * 0.65;
+          pc.x += (sx / sd) * push;
+          pc.z += (sz / sd) * push;
+        }
+      }
       pc.y = surfaceHeightAt(pc.x, pc.z);
       pc.group.position.set(pc.x, pc.y, pc.z);
       pc.group.rotation.y = pc.heading;
       for (const w of pc.wheels) w.rotation.x += pc.speed * dt * 2.2;
+    }
+
+    // 2B. Police Pursuit Motorcycles (Road patrol, chase, solid separation, return to station!)
+    for (const pb of world.policeBikes || []) {
+      if (pb.shootCd > 0) pb.shootCd -= dt;
+      if (pb.hitCd > 0) pb.hitCd = Math.max(0, pb.hitCd - dt);
+      const isThisCity = activeCityId === pb.cityId || (playerHiddenFromPolice && Math.hypot(searchX - pb.cityCx, searchZ - pb.cityCz) <= pb.cityRadius + 24);
+      const chasing = wanted > 0 && isThisCity && !activeInterior && !state.inPrison && !activePlane && !activeHeli;
+      const searchingOldCar = chasing && playerHiddenFromPolice;
+      if (chasing) pb.returning = true;
+      if (pb.policeBarL) pb.policeBarL.emissiveIntensity = (chasing && blinkA) ? 2.6 : 0.15;
+      if (pb.policeBarR) pb.policeBarR.emissiveIntensity = (chasing && !blinkA) ? 2.6 : 0.15;
+
+      let gx, gz, tspd;
+      if (searchingOldCar) {
+        const ang = -elapsed * 0.85 + (pb.stationX || 0) * 0.05;
+        gx = searchX + Math.cos(ang) * 11.5;
+        gz = searchZ + Math.sin(ang) * 11.5;
+        tspd = 11.5;
+      } else if (chasing) {
+        gx = tx; gz = tz;
+        const d = Math.hypot(gx - pb.x, gz - pb.z);
+        nearestDist = Math.min(nearestDist, d);
+        tspd = d > 9 ? 22 : 6;
+        if (d < 20 && pb.shootCd <= 0) {
+          pb.shootCd = 2.8;
+          spawnBullet(pb.x, pb.y + 1.25, pb.z, (gx - pb.x) / (d || 1), 0, (gz - pb.z) / (d || 1), true, 4);
+        }
+        if (d < 3.6 && pxSpeed < 4.0 && !activePlane && !activeShip && !activeHeli) beingPinnedByPolice = true;
+      } else if (pb.returning) {
+        gx = pb.stationX; gz = pb.stationZ;
+        const dH = Math.hypot(gx - pb.x, gz - pb.z);
+        tspd = dH > 4 ? 12 : 0;
+        if (dH < 5.5) pb.returning = false;
+      } else {
+        const wps = pb.roadWps;
+        const wp = wps[pb.wpIdx % wps.length];
+        gx = wp.x; gz = wp.z;
+        if (Math.hypot(gx - pb.x, gz - pb.z) < 4.5) pb.wpIdx = (pb.wpIdx + 1) % wps.length;
+        tspd = 9.5;
+      }
+      const dx = gx - pb.x;
+      const dz = gz - pb.z;
+      if (Math.hypot(dx, dz) > 1.5) {
+        const desH = Math.atan2(dx, dz);
+        let diff = desH - pb.heading;
+        while (diff > Math.PI) diff -= Math.PI * 2;
+        while (diff < -Math.PI) diff += Math.PI * 2;
+        pb.heading += diff * Math.min(1, dt * 5.0);
+      }
+      pb.speed = T.MathUtils.damp(pb.speed, tspd, 5, dt);
+      const nx = pb.x + (Math.sin(pb.heading) * pb.speed + (pb.vx || 0)) * dt;
+      const nz = pb.z + (Math.cos(pb.heading) * pb.speed + (pb.vz || 0)) * dt;
+      pb.vx = (pb.vx || 0) * Math.pow(0.08, dt);
+      pb.vz = (pb.vz || 0) * Math.pow(0.08, dt);
+      const colB = resolveRectColliders(nx, nz, 0.85, world.getCollidersNear(nx, nz));
+      if (isWalkableLand(colB.x, colB.z)) { pb.x = colB.x; pb.z = colB.z; }
+      for (const pc of world.policePatrols) {
+        const sx = pb.x - pc.x;
+        const sz = pb.z - pc.z;
+        const sd = Math.hypot(sx, sz);
+        if (sd < 3.0 && sd > 0.01) { pb.x += (sx / sd) * (3.0 - sd); pb.z += (sz / sd) * (3.0 - sd); }
+      }
+      pb.y = surfaceHeightAt(pb.x, pb.z);
+      pb.group.position.set(pb.x, pb.y, pb.z);
+      pb.group.rotation.y = pb.heading;
+      for (const w of pb.wheels) w.rotation.x += pb.speed * dt * 2.5;
     }
 
     // 3. City-Scoped Police Officers (Armed — low damage to cars!)
@@ -3564,14 +4365,17 @@ import { createWorld } from './src/world.js';
         continue;
       }
 
-      if (wanted > 0 && activeCityId === cop.cityId && !activeInterior && !state.inPrison) {
-        const dx = tx - cop.x;
-        const dz = tz - cop.z;
+      if (wanted > 0 && (activeCityId === cop.cityId || playerHiddenFromPolice) && !activeInterior && !state.inPrison) {
+        const tgtX = playerHiddenFromPolice ? searchX : tx;
+        const tgtZ = playerHiddenFromPolice ? searchZ : tz;
+        const dx = tgtX - cop.x;
+        const dz = tgtZ - cop.z;
         const d = Math.hypot(dx, dz);
-        nearestDist = Math.min(nearestDist, d);
-        if (d < 48 && d > 2.2) {
+        if (!playerHiddenFromPolice) nearestDist = Math.min(nearestDist, d);
+        const stopR = playerHiddenFromPolice ? 6.0 : 2.2;
+        if (d < 48 && d > stopR) {
           cop.heading = Math.atan2(dx, dz);
-          const spd = wanted >= 3 ? 5.6 : 4.2;
+          const spd = playerHiddenFromPolice ? 3.2 : (wanted >= 3 ? 5.6 : 4.2);
           const nx = cop.x + (dx / d) * spd * dt;
           const nz = cop.z + (dz / d) * spd * dt;
           const cCol = resolveRectColliders(nx, nz, 0.45, world.getCollidersNear(nx, nz));
@@ -3580,13 +4384,18 @@ import { createWorld } from './src/world.js';
           const sw = Math.sin(elapsed * 12) * 0.5;
           cop.ll.rotation.x = sw;
           cop.lr.rotation.x = -sw;
+        } else {
+          cop.ll.rotation.x = 0;
+          cop.lr.rotation.x = 0;
         }
-        if (d < 2.3 && !activeCar && !activePlane && !activeHeli && !activeShip) {
-          beingPinnedByPolice = true;
-        }
-        if (d < 32 && cop.shootCd <= 0 && wanted >= 1) {
-          cop.shootCd = 1.6;
-          spawnBullet(cop.x, cop.y + 1.35, cop.z, dx / (d || 1), 0, dz / (d || 1), true, 6);
+        if (!playerHiddenFromPolice) {
+          if (d < 2.3 && !activeCar && !activePlane && !activeHeli && !activeShip) {
+            beingPinnedByPolice = true;
+          }
+          if (d < 32 && cop.shootCd <= 0 && wanted >= 1) {
+            cop.shootCd = 1.6;
+            spawnBullet(cop.x, cop.y + 1.35, cop.z, dx / (d || 1), 0, dz / (d || 1), true, 6);
+          }
         }
       } else {
         cop.ll.rotation.x = 0;
@@ -3597,14 +4406,26 @@ import { createWorld } from './src/world.js';
       cop.group.rotation.set(0, cop.heading, 0);
     }
 
-    // 4. 5-Star Police Armored Tank + Pursuit Helicopter!
-    const tank = world.policeTank;
-    if (tank) {
-      if (wanted >= 5 && !state.inPrison && !activeInterior) {
+    // 3B. Tactical Police Roadblocks at 3+ Stars!
+    if (wanted >= 3 && !state.inPrison && !activeInterior && !playerHiddenFromPolice && !activePlane && !activeHeli) {
+      if (Math.random() < dt * 0.28) {
+        deployRoadblocksAhead(tx, tz, activeCar ? activeCar.heading : player.heading);
+      }
+    } else if (wanted === 0) {
+      clearRoadblocks();
+      for (const dm of world.dismountedCops || []) {
+        dm.active = false;
+        dm.group.visible = false;
+      }
+    }
+
+    // 4. 5-Star Police Armored Tanks (2 Heavy Tanks dispatching from & RETURNING smoothly to Police HQ!)
+    for (const tank of world.policeTanks || (world.policeTank ? [world.policeTank] : [])) {
+      if (!tank) continue;
+      if (wanted >= 5 && !state.inPrison && !activeInterior && !playerHiddenFromPolice) {
         if (!tank.active) {
           tank.active = true;
-          tank.x = tx + 42;
-          tank.z = tz + 42;
+          tank.returning = false;
           tank.group.visible = true;
         }
         const dx = tx - tank.x;
@@ -3618,7 +4439,7 @@ import { createWorld } from './src/world.js';
         while (diff < -Math.PI) diff += Math.PI * 2;
         tank.heading += diff * Math.min(1, dt * 1.4);
         if (d > 14) {
-          tank.speed = T.MathUtils.damp(tank.speed, 11.5, 2.5, dt);
+          tank.speed = T.MathUtils.damp(tank.speed, 12.8, 2.5, dt);
           tank.x += Math.sin(tank.heading) * tank.speed * dt;
           tank.z += Math.cos(tank.heading) * tank.speed * dt;
         } else tank.speed = 0;
@@ -3628,41 +4449,136 @@ import { createWorld } from './src/world.js';
         tank.strobeL.emissiveIntensity = blinkA ? 2.6 : 0.1;
         tank.strobeR.emissiveIntensity = !blinkA ? 2.6 : 0.1;
         tank.shootCd -= dt;
-        if (d < 52 && tank.shootCd <= 0) {
+        if (d < 56 && tank.shootCd <= 0) {
           tank.shootCd = 3.2;
-          spawnBullet(tank.x + Math.sin(tank.turretYaw) * 4.5, tank.y + 2.2, tank.z + Math.cos(tank.turretYaw) * 4.5, dx / (d || 1), 0, dz / (d || 1), true, 16);
-          sound.playCrash(0.65);
+          spawnBullet(tank.x + Math.sin(tank.turretYaw) * 4.5, tank.y + 2.2, tank.z + Math.cos(tank.turretYaw) * 4.5, dx / (d || 1), 0, dz / (d || 1), true, 14);
+          sound.playCrash(0.6);
           world.spawnParticle(tank.x + Math.sin(tank.turretYaw) * 4.8, tank.y + 2.2, tank.z + Math.cos(tank.turretYaw) * 4.8, 0, 1.2, 0, 0xf97316, 0.45, 1.1);
         }
         nearestDist = Math.min(nearestDist, d);
-      } else {
+      } else if (tank.active || tank.returning) {
         tank.active = false;
-        tank.group.visible = false;
+        tank.returning = true;
+        const dx = tank.stationX - tank.x;
+        const dz = tank.stationZ - tank.z;
+        const dH = Math.hypot(dx, dz);
+        if (dH < 5.5) {
+          tank.returning = false;
+          tank.speed = 0;
+          tank.group.visible = false;
+        } else {
+          const desH = Math.atan2(dx, dz);
+          let diff = desH - tank.heading;
+          while (diff > Math.PI) diff -= Math.PI * 2;
+          while (diff < -Math.PI) diff += Math.PI * 2;
+          tank.heading += diff * Math.min(1, dt * 1.8);
+          tank.speed = T.MathUtils.damp(tank.speed, 10.5, 2.5, dt);
+          tank.x += Math.sin(tank.heading) * tank.speed * dt;
+          tank.z += Math.cos(tank.heading) * tank.speed * dt;
+          tank.y = surfaceHeightAt(tank.x, tank.z);
+          tank.group.position.set(tank.x, tank.y, tank.z);
+          tank.group.rotation.y = tank.heading;
+          tank.strobeL.emissiveIntensity = 0.1;
+          tank.strobeR.emissiveIntensity = 0.1;
+        }
       }
     }
 
-    const heli = world.policeHeli;
-    if (wanted >= 5 && !state.inPrison) {
-      heli.active = true;
-      heli.group.visible = true;
-      heli.orbitAng += dt * 0.52;
-      const hx = tx + Math.cos(heli.orbitAng) * 18;
-      const hz = tz + Math.sin(heli.orbitAng) * 18;
-      heli.x = T.MathUtils.damp(heli.x, hx, 2.2, dt);
-      heli.z = T.MathUtils.damp(heli.z, hz, 2.2, dt);
-      heli.y = surfaceHeightAt(tx, tz) + 25;
-      heli.heading = Math.atan2(tx - heli.x, tz - heli.z);
-      heli.group.position.set(heli.x, heli.y, heli.z);
-      heli.group.rotation.y = heli.heading;
-      heli.group.rotation.x = 0.14;
-      heli.mainRotor.rotation.y += dt * 26;
-      heli.tailRotor.rotation.x += dt * 32;
-      heli.strobeL.emissiveIntensity = blinkA ? 2.6 : 0.1;
-      heli.strobeR.emissiveIntensity = !blinkA ? 2.6 : 0.1;
-      nearestDist = Math.min(nearestDist, Math.hypot(heli.x - tx, heli.z - tz) * 0.8);
+    // 4B. 5-Star Police Pursuit Helicopters (3 Choppers orbiting & tracking!)
+    for (const heli of world.policeHelis || (world.policeHeli ? [world.policeHeli] : [])) {
+      if (!heli) continue;
+      if (heli.downTimer > 0) {
+        heli.downTimer = Math.max(0, heli.downTimer - dt);
+        heli.active = false;
+        heli.group.visible = false;
+        continue;
+      }
+      if (wanted >= 5 && !state.inPrison) {
+        const hTgtX = playerHiddenFromPolice ? searchX : tx;
+        const hTgtZ = playerHiddenFromPolice ? searchZ : tz;
+        heli.active = true;
+        heli.group.visible = true;
+        heli.orbitAng += dt * 0.52;
+        const oR = heli.orbitR || 18;
+        const hx = hTgtX + Math.cos(heli.orbitAng) * oR;
+        const hz = hTgtZ + Math.sin(heli.orbitAng) * oR;
+        heli.x = T.MathUtils.damp(heli.x, hx, 2.2, dt);
+        heli.z = T.MathUtils.damp(heli.z, hz, 2.2, dt);
+        heli.y = surfaceHeightAt(hTgtX, hTgtZ) + (heli.altOffset || 25);
+        heli.heading = Math.atan2(hTgtX - heli.x, hTgtZ - heli.z);
+        heli.group.position.set(heli.x, heli.y, heli.z);
+        heli.group.rotation.y = heli.heading;
+        heli.group.rotation.x = 0.14;
+        heli.mainRotor.rotation.y += dt * 26;
+        heli.tailRotor.rotation.x += dt * 32;
+        heli.strobeL.emissiveIntensity = blinkA ? 2.6 : 0.1;
+        heli.strobeR.emissiveIntensity = !blinkA ? 2.6 : 0.1;
+        if (!playerHiddenFromPolice) nearestDist = Math.min(nearestDist, Math.hypot(heli.x - tx, heli.z - tz) * 0.8);
+      } else {
+        heli.active = false;
+        heli.group.visible = false;
+      }
+    }
+
+    // 5. Airspace Intercept Helicopters (Plane flying over Wanted City → Warning → 2 slower helis + dodgeable missiles!)
+    const overWantedCity = !!activePlane && activePlane.airborne && (
+      state.wanted > 0 || (activeCityId && state.cityCrimes[activeCityId] && (state.totalHours || 0) < state.cityCrimes[activeCityId].expireAtHours)
+    );
+    if (overWantedCity && !state.inPrison) {
+      if (!airChaseActive) {
+        if (airWarningTimer <= 0) {
+          airWarningTimer = 5.0;
+          sayPoliceQuiet('RESTRICTED AIRSPACE! Police helicopters scrambling in 5s — climb or exit city!', 6.0);
+        } else {
+          airWarningTimer -= dt;
+          if (airWarningTimer <= 0) {
+            airChaseActive = true;
+            sayPoliceQuiet('Airspace Intercept active! Outrun helicopters & bank to dodge missiles!', 7.0);
+            (world.airHelis || []).forEach((ah, idx) => {
+              ah.active = true;
+              ah.x = activePlane.x - Math.sin(activePlane.heading) * 65 + (idx === 0 ? -24 : 24);
+              ah.z = activePlane.z - Math.cos(activePlane.heading) * 65;
+              ah.y = Math.max(26, activePlane.y + 4);
+              ah.group.visible = true;
+              ah.missileCd = 3.2 + idx * 1.8;
+            });
+          }
+        }
+      }
     } else {
-      heli.active = false;
-      heli.group.visible = false;
+      airWarningTimer = 0;
+      if (airChaseActive) {
+        airChaseActive = false;
+        (world.airHelis || []).forEach((ah) => { ah.active = false; ah.group.visible = false; });
+      }
+    }
+
+    for (const ah of world.airHelis || []) {
+      if (!ah.active || !activePlane) continue;
+      // Trail behind the plane at ~78% plane cruise speed so player can comfortably stay ahead!
+      const trailX = activePlane.x - Math.sin(activePlane.heading + ah.offsetAng) * 44;
+      const trailZ = activePlane.z - Math.cos(activePlane.heading + ah.offsetAng) * 44;
+      const maxHeliSpd = Math.max(20, activePlane.speed * 0.78);
+      const dx = trailX - ah.x;
+      const dz = trailZ - ah.z;
+      const d = Math.hypot(dx, dz) || 1;
+      const step = Math.min(d, maxHeliSpd * dt);
+      ah.x += (dx / d) * step;
+      ah.z += (dz / d) * step;
+      ah.y = T.MathUtils.damp(ah.y, Math.max(24, activePlane.y + 3), 1.8, dt);
+      ah.heading = Math.atan2(activePlane.x - ah.x, activePlane.z - ah.z);
+      ah.group.position.set(ah.x, ah.y, ah.z);
+      ah.group.rotation.y = ah.heading;
+      ah.group.rotation.x = 0.16;
+      ah.mainRotor.rotation.y += dt * 26;
+      ah.tailRotor.rotation.x += dt * 32;
+      ah.strobeL.emissiveIntensity = blinkA ? 2.6 : 0.1;
+      ah.strobeR.emissiveIntensity = !blinkA ? 2.6 : 0.1;
+      ah.missileCd -= dt;
+      if (ah.missileCd <= 0 && Math.hypot(activePlane.x - ah.x, activePlane.z - ah.z) < 120) {
+        ah.missileCd = 4.6 + Math.random() * 1.4;
+        spawnAirMissile(ah.x, ah.y - 0.5, ah.z, activePlane.x, activePlane.y + 1.0, activePlane.z);
+      }
     }
 
     if (wanted > 0 && !state.inPrison && !activeInterior && $('court-modal').classList.contains('hidden')) {
@@ -3679,15 +4595,20 @@ import { createWorld } from './src/world.js';
       }
 
       const evadeRange = wanted >= 5 ? 56 : 36;
-      if (activeInterior || activePlane || activeHeli || nearestDist > evadeRange) {
-        state.evadeProgress = Math.min(100, state.evadeProgress + (activeInterior ? 26 : 16) * dt);
+      if (playerHiddenFromPolice || activeInterior || activePlane || activeHeli || nearestDist > evadeRange) {
+        const evadeRate = playerHiddenFromPolice ? 16.5 : (activeInterior ? 26 : 16);
+        state.evadeProgress = Math.min(100, state.evadeProgress + evadeRate * dt);
         if (state.evadeProgress >= 100) {
+          const wasHidden = playerHiddenFromPolice;
           state.wanted = 0;
           state.wantedScore = 0;
           state.evadeProgress = 0;
           state.charges = [];
           bustTimer = 0;
-          say('Active chase lost! Stay low or leave this city.');
+          policeSearchActive = false;
+          policeStealthFromTaxi = false;
+          if (activeCityId && state.cityCrimes[activeCityId]) delete state.cityCrimes[activeCityId];
+          say(wasHidden ? 'Police gave up searching your old vehicle — wanted stars cleared!' : 'Active chase lost! Stay low or leave this city.');
         }
       } else {
         state.evadeProgress = Math.max(0, state.evadeProgress - 8 * dt);
@@ -3698,61 +4619,108 @@ import { createWorld } from './src/world.js';
       if (dispatchTimer > 0 && state.wanted > 0) updateHud();
     }
 
-    const prox = T.MathUtils.clamp(1 - nearestDist / 60, 0, 1);
-    sound.updatePoliceAudio(wanted > 0 && !activeInterior, prox, heli.active && !activeInterior, elapsed);
+    const anyHeliActive = (world.policeHelis || (world.policeHeli ? [world.policeHeli] : [])).some((h) => h && h.active);
+    const prox = playerHiddenFromPolice ? 0.18 : T.MathUtils.clamp(1 - nearestDist / 60, 0, 1);
+    sound.updatePoliceAudio(wanted > 0 && !activeInterior && !inNoltRide, prox, anyHeliActive && !activeInterior && !inNoltRide, elapsed);
   }
 
   function updateNoltTaxi(dt) {
     const nt = world.noltTaxi;
     if (!nt.active) return;
-    if (nt.phase === 'coming') {
-      const dx = player.x - nt.x;
-      const dz = player.z - nt.z;
-      const d = Math.hypot(dx, dz);
-      if (d < 4.8 && !activeInterior && !activeCar && !activeBike && !activeShip && !activePlane) {
-        nt.phase = 'driving';
-        player.group.visible = false;
-        say(`Boarded Nolt Ride! Driving smoothly to ${nt.destName}…`);
-        updateHud();
-        return;
+
+    const advanceAlongRoute = (finalX, finalZ, cruiseSpd, turnRate) => {
+      if (!nt.route || nt.route.length === 0) {
+        nt.route = [{ x: finalX, z: finalZ }];
+        nt.routeIdx = 0;
       }
-      nt.heading = Math.atan2(dx, dz);
-      const spd = d > 18 ? 22 : 12;
-      nt.x += Math.sin(nt.heading) * spd * dt;
-      nt.z += Math.cos(nt.heading) * spd * dt;
+      const wp = nt.route[Math.min(nt.routeIdx, nt.route.length - 1)];
+      const wx = wp.x - nt.x;
+      const wz = wp.z - nt.z;
+      const wd = Math.hypot(wx, wz);
+      if (wd < 6.5 && nt.routeIdx < nt.route.length - 1) {
+        nt.routeIdx += 1;
+      }
+      const curWp = nt.route[Math.min(nt.routeIdx, nt.route.length - 1)];
+      const dx = curWp.x - nt.x;
+      const dz = curWp.z - nt.z;
+      const d = Math.hypot(dx, dz);
+      const desH = Math.atan2(dx, dz);
+      let diff = desH - nt.heading;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+      nt.heading += diff * Math.min(1, dt * turnRate);
+      // Slow gently for sharp road turns and final curb arrival!
+      const isFinal = nt.routeIdx >= nt.route.length - 1;
+      const turnSlow = Math.max(0.45, 1 - Math.abs(diff) * 0.55);
+      const targetSpd = isFinal && d < 20 ? Math.max(8, cruiseSpd * 0.5) : cruiseSpd * turnSlow;
+      nt.speed = T.MathUtils.damp(nt.speed || 0, targetSpd, 3.2, dt);
+      nt.x += Math.sin(nt.heading) * nt.speed * dt;
+      nt.z += Math.cos(nt.heading) * nt.speed * dt;
       nt.y = surfaceHeightAt(nt.x, nt.z);
       nt.group.position.set(nt.x, nt.y, nt.z);
       nt.group.rotation.y = nt.heading;
-      for (const w of nt.wheels) w.rotation.x += spd * dt * 2.2;
+      for (const w of nt.wheels) w.rotation.x += nt.speed * dt * 2.2;
+      return Math.hypot(finalX - nt.x, finalZ - nt.z);
+    };
+
+    if (nt.phase === 'coming') {
+      const distToPlayer = Math.hypot(player.x - nt.x, player.z - nt.z);
+      if (distToPlayer < 6.2 && !activeInterior && !activeCar && !activeBike && !activeShip && !activePlane) {
+        nt.phase = 'driving';
+        nt.route = world.findRoadRoute ? world.findRoadRoute(nt.x, nt.z, nt.targetX, nt.targetZ) : [{ x: nt.targetX, z: nt.targetZ }];
+        nt.routeIdx = 0;
+        nt.speed = 6;
+        player.group.visible = false;
+        if (state.wanted > 0) {
+          if (!lastPlayerCar) {
+            lastKnownX = player.x;
+            lastKnownZ = player.z;
+          } else {
+            lastKnownX = lastPlayerCar.x;
+            lastKnownZ = lastPlayerCar.z;
+          }
+          policeSearchActive = true;
+          policeStealthFromTaxi = true;
+          say(`Boarded Nolt Ride via roads! Hidden from police — they are searching your old car.`);
+        } else {
+          say(`Boarded Nolt Ride! Driving smoothly along roads to ${nt.destName}…`);
+        }
+        updateHud();
+        return;
+      }
+      // Keep final route point synced with player's pickup spot
+      if (nt.route && nt.route.length > 0) {
+        nt.route[nt.route.length - 1] = { x: player.x, z: player.z };
+      }
+      advanceAlongRoute(player.x, player.z, 21, 5.2);
     } else if (nt.phase === 'driving') {
-      const dx = nt.targetX - nt.x;
-      const dz = nt.targetZ - nt.z;
-      const d = Math.hypot(dx, dz);
-      if (d < 5.5) {
+      const distToDest = advanceAlongRoute(nt.targetX, nt.targetZ, 23, 5.0);
+      player.x = nt.x;
+      player.z = nt.z;
+      player.y = nt.y;
+      if (distToDest < 6.8) {
         nt.active = false;
         nt.phase = 'idle';
+        nt.route = [];
+        nt.routeIdx = 0;
         nt.speed = 0;
         player.group.visible = true;
         player.x = nt.x + 2.3;
         player.z = nt.z;
         player.y = surfaceHeightAt(player.x, player.z);
         player.group.position.set(player.x, player.y, player.z);
+        if (state.wanted > 0) {
+          // Stay undetected after exiting Nolt Taxi while police keep searching the old car!
+          policeSearchActive = true;
+          policeStealthFromTaxi = true;
+          taxiDropoffSafeCd = 8.0;
+          say(`Arrived at ${nt.destName}! Still undetected — police are searching around your old vehicle.`);
+        } else {
+          say(`Arrived at ${nt.destName} via Nolt Ride! Thank you for riding.`);
+        }
         sound.playDoor();
-        say(`Arrived at ${nt.destName} via Nolt Ride! Thank you for riding.`);
         updateHud();
-        return;
       }
-      nt.heading = Math.atan2(dx, dz);
-      const spd = d > 25 ? 24 : 11;
-      nt.x += Math.sin(nt.heading) * spd * dt;
-      nt.z += Math.cos(nt.heading) * spd * dt;
-      nt.y = surfaceHeightAt(nt.x, nt.z);
-      nt.group.position.set(nt.x, nt.y, nt.z);
-      nt.group.rotation.y = nt.heading;
-      for (const w of nt.wheels) w.rotation.x += spd * dt * 2.2;
-      player.x = nt.x;
-      player.z = nt.z;
-      player.y = nt.y;
     }
   }
 
@@ -4472,26 +5440,66 @@ import { createWorld } from './src/world.js';
         if (car.fuel <= 0.5) say('Out of fuel! Visit any VoltFuel Station (limp mode active).');
       }
 
-      const healthFactor = isWrecked ? 0 : (car.health < 18 ? 0.55 : 1.0);
+      const carMaxHp = car.maxHealth || 155;
+      const carHpPct = (car.health / carMaxHp) * 100;
+      const healthFactor = isWrecked ? 0 : (carHpPct < 15 ? 0.58 : 1.0);
       const fuelFactor = hasFuel ? 1.0 : 0.35;
       const is4x4 = ['g6x6', 'monster', 'jeep', 'suv'].includes(car.variant);
+      const isSuper = ['f1', 'koenigsegg', 'mclaren', 'lamborghini'].includes(car.variant);
       const hAhead = surfaceHeightAt(car.x + Math.sin(car.heading) * 1.5, car.z + Math.cos(car.heading) * 1.5);
       const hBehind = surfaceHeightAt(car.x - Math.sin(car.heading) * 1.5, car.z - Math.cos(car.heading) * 1.5);
       const gradeSin = T.MathUtils.clamp((hAhead - hBehind) / 3.0, -0.55, 0.55);
       const climbGrip = is4x4 ? 1.0 : Math.max(0.76, 1 - Math.max(0, gradeSin) * 0.42);
-      const topSpd = car.maxSpeed * healthFactor * fuelFactor * climbGrip;
-      const accel = (is4x4 ? 23 : 21) * healthFactor * fuelFactor;
+      // Paid Nitro upgrade (default cars have NO nitro until purchased for $220 at MechBot Repair Garage!)
+      car.hasNitro = !!car.hasNitro;
+      car.nitro = typeof car.nitro === 'number' ? car.nitro : 0;
+      const nitroActive = !isWrecked && car.hasNitro && !!keys.shift && Math.abs(throttle) > 0.1 && car.nitro > 1;
+      if (nitroActive) {
+        car.nitro = Math.max(0, car.nitro - 20 * dt);
+        const fL = (car.halfL || 2.1) + 0.15;
+        world.spawnParticle(
+          car.x - Math.sin(car.heading) * fL,
+          car.y + 0.48,
+          car.z - Math.cos(car.heading) * fL,
+          -Math.sin(car.heading) * 8 + (Math.random() - 0.5) * 1.4,
+          0.35 + Math.random() * 0.6,
+          -Math.cos(car.heading) * 8 + (Math.random() - 0.5) * 1.4,
+          0x38bdf8,
+          0.24,
+          0.55
+        );
+      } else if (car.hasNitro && car.nitro < 100) {
+        car.nitro = Math.min(100, car.nitro + 6.5 * dt);
+      }
+      const nitroBoost = nitroActive ? 1.34 : 1.0;
+      const topSpd = car.maxSpeed * healthFactor * fuelFactor * climbGrip * nitroBoost;
+      // Slower realistic progressive acceleration curve up to 250-300 KM/H!
+      const baseAccel = (car.variant === 'f1' ? 12.8 : isSuper ? 11.4 : car.variant === 'bus' ? 6.2 : car.variant === 'kart' ? 10.2 : is4x4 ? 8.6 : 9.0) * healthFactor * fuelFactor * nitroBoost;
+      const spdRatio = Math.min(1, Math.abs(car.speed) / Math.max(12, topSpd));
+      const brakingNow = (throttle < -0.05 && car.speed > 0.5) || (throttle > 0.05 && car.speed < -0.5);
+      const powerCurve = brakingNow ? 1.55 : Math.max(0.16, 1 - Math.pow(spdRatio, 1.32) * 0.82);
 
-      if (isWrecked) {
+      if (car.flippedTimer > 0) {
+        car.flippedTimer = Math.max(0, car.flippedTimer - dt);
+        car.speed *= Math.exp(-3.5 * dt);
+        if (car.flippedTimer <= 0) {
+          car.airPitch = 0;
+          car.airAngVelX = 0;
+          car.group.rotation.x = 0;
+          car.group.rotation.z = 0;
+          car.y += 0.55;
+        }
+      } else if (isWrecked) {
         car.speed *= Math.exp(-3.4 * dt);
         if (Math.abs(car.speed) < 0.08) car.speed = 0;
       } else if (Math.abs(throttle) > 0.05) {
-        car.speed += (throttle * accel - gradeSin * (is4x4 ? 3.2 : 6.4)) * dt;
+        car.speed += (throttle * baseAccel * powerCurve - gradeSin * (is4x4 ? 3.2 : 6.4)) * dt;
       } else {
-        car.speed *= Math.exp(-2.6 * dt);
+        car.speed *= Math.exp(-2.1 * dt);
         car.speed -= gradeSin * 5.2 * dt;
       }
-      if (handbrake) car.speed *= Math.exp(-1.55 * dt);
+      // Longer realistic brake-drift slide when Space is held!
+      if (handbrake) car.speed *= Math.exp(-0.62 * dt);
       car.speed = T.MathUtils.clamp(car.speed, -12, Math.max(0, topSpd));
 
       const speedFactor = Math.min(1, Math.abs(car.speed) / 5.5);
@@ -4554,8 +5562,11 @@ import { createWorld } from './src/world.js';
               const lx = dxW * cosY - dzW * sinY;
               const lz = dxW * sinY + dzW * cosY;
               const ly = (car.rideY || 0.6) + 0.35;
-              const strength = T.MathUtils.clamp((impactSpeed - 3.4) * 0.022, 0.14, 0.52);
-              models.deformCar(car, lx, ly, lz, strength, 1.95);
+              const isFrontHit = lz > (car.halfL || 2.0) * 0.25;
+              const baseStrength = T.MathUtils.clamp((impactSpeed - 3.6) * 0.015, 0.08, 0.42);
+              // Rear & side impacts deform DEEPER cosmetically while keeping engine HP safe!
+              const dentStrength = isFrontHit ? baseStrength : Math.min(0.56, baseStrength * 1.45);
+              models.deformCar(car, lx, ly, lz, dentStrength, 1.95);
 
               if (col.otherCar && col.otherCar.deformTargets && (col.otherCar.hitCd || 0) <= 0) {
                 col.otherCar.hitCd = 0.3;
@@ -4567,18 +5578,28 @@ import { createWorld } from './src/world.js';
                 const olx = odx * oCos - odz * oSin;
                 const olz = odx * oSin + odz * oCos;
                 if ('health' in col.otherCar) {
-                  col.otherCar.health = Math.max(0, col.otherCar.health - Math.round(impactSpeed * 1.4));
+                  col.otherCar.health = Math.max(0, col.otherCar.health - Math.round(impactSpeed * 0.55));
                   if (col.otherCar.health <= 0) col.otherCar.wrecked = true;
                 }
-                models.deformCar(col.otherCar, olx, (col.otherCar.rideY || 0.6) + 0.35, olz, strength * 0.85, 1.85);
+                models.deformCar(col.otherCar, olx, (col.otherCar.rideY || 0.6) + 0.35, olz, baseStrength * 0.85, 1.75);
+                if (col.otherCar.isFuelTanker && !col.otherCar.exploded && col.otherCar.fuseTimer <= 0 && impactSpeed > 11) {
+                  col.otherCar.fuseTimer = 5.0;
+                  say('DANGER! Fuel Tanker ruptured — exploding in 5 seconds!');
+                }
+                if (col.otherCar.isLogHauler && !col.otherCar.logsSpilled && impactSpeed > 11) {
+                  spillLogsFromTruck(col.otherCar);
+                }
                 // Chain-reaction momentum pushback on traffic & police cars!
                 if ('stunTimer' in col.otherCar) {
                   col.otherCar.vx = -col.normX * impactSpeed * 0.72;
                   col.otherCar.vz = -col.normZ * impactSpeed * 0.72;
                   col.otherCar.stunTimer = Math.min(1.6, 0.4 + impactSpeed * 0.04);
-                } else if ('patrolIdx' in col.otherCar) {
-                  // Hitting a POLICE car immediately triggers pursuit!
-                  addCrime(28, 'Ramming a Police Cruiser');
+                } else if ('patrolIdx' in col.otherCar || col.otherCar.isPoliceUnit) {
+                  // Ramming police NEVER escalates beyond 2 stars & has a 10s cooldown (so NO instant tank!)
+                  if (policeBumpCrimeCd <= 0) {
+                    policeBumpCrimeCd = 10.0;
+                    addCrime(18, 'Ramming a Police Cruiser', null, 2);
+                  }
                 }
                 // Hitting civilian cars does NOT instantly alert police unless severe & repeated!
                 if (!('patrolIdx' in col.otherCar) && impactSpeed > 14) {
@@ -4591,8 +5612,22 @@ import { createWorld } from './src/world.js';
                 }
               }
 
-              const dmg = Math.min(42, Math.round((impactSpeed - 3.4) * 2.4 * (0.45 + impactRatio)));
+              // Directional damage: ONLY engine/front hits drain HP (tougher overall); rear/side = 0 HP loss!
+              const armorMult = ['g6x6', 'monster', 'bus', 'truck_log'].includes(car.variant) ? 0.65 : (['suv', 'jeep', 'police', 'truck_fuel'].includes(car.variant) ? 0.80 : 1.0);
+              const rawDmg = !isFrontHit
+                ? 0
+                : (impactSpeed < 7.5
+                  ? (impactSpeed > 5.5 ? 1 : 0)
+                  : Math.min(20, Math.round((impactSpeed - 6.5) * 0.72 * (0.45 + impactRatio))));
+              const dmg = Math.round(rawDmg * armorMult);
               car.health = Math.max(0, car.health - dmg);
+              if (car.isFuelTanker && !car.exploded && car.fuseTimer <= 0 && (impactSpeed > 13 || car.health <= 0)) {
+                car.fuseTimer = 5.0;
+                say('DANGER! Fuel Tanker ruptured — bail out (E)! Exploding in 5s!');
+              }
+              if (car.isLogHauler && !car.logsSpilled && (impactSpeed > 12 || car.health <= 0)) {
+                spillLogsFromTruck(car);
+              }
               const severity = T.MathUtils.clamp(impactSpeed / 26, 0.25, 1.0);
               sound.playCrash(severity);
               crashShake = Math.min(1.0, crashShake + severity * 0.82);
@@ -4632,7 +5667,7 @@ import { createWorld } from './src/world.js';
                   );
                 }
                 say('Vehicle totaled! Engine stalled — press R for Roadside Repair ($45) or E to exit.');
-              } else if (car.health > 0 && car.health < 35) {
+              } else if (car.health > 0 && (car.health / carMaxHp) < 0.30) {
                 say('Heavy chassis damage! Visit MechBot Repair Garage.');
               }
             }
@@ -4643,51 +5678,178 @@ import { createWorld } from './src/world.js';
         car.z = col.z;
       }
 
-      // 4-Wheel Mountain & Slope Grounding (never floats in thin air on hills!)
+      // 4-Wheel Mountain & Slope Grounding (exact YXZ math — tires stay strictly ON TOP of terrain!)
       const visualYaw = car.heading + car.driftAngle;
       const sinV = Math.sin(visualYaw);
       const cosV = Math.cos(visualYaw);
       const trackW = (car.halfW || 0.95) * 0.88;
       const wheelBaseZ = (car.halfL || 2.1) * 0.62;
-      const hFL = surfaceHeightAt(car.x + cosV * trackW + sinV * wheelBaseZ, car.z - sinV * trackW + cosV * wheelBaseZ);
-      const hFR = surfaceHeightAt(car.x - cosV * trackW + sinV * wheelBaseZ, car.z + sinV * trackW + cosV * wheelBaseZ);
-      const hRL = surfaceHeightAt(car.x + cosV * trackW - sinV * wheelBaseZ, car.z - sinV * trackW - cosV * wheelBaseZ);
-      const hRR = surfaceHeightAt(car.x - cosV * trackW - sinV * wheelBaseZ, car.z + sinV * trackW - cosV * wheelBaseZ);
-      const groundAvg = (hFL + hFR + hRL + hRR) * 0.25;
 
-      // Vertical terrain hug + crest gravity so tires grip ridges naturally without floating
-      if (car.y > groundAvg + 0.14) {
-        car.vy = (car.vy || 0) - 26 * dt;
-        car.y += car.vy * dt;
-        if (car.y <= groundAvg) {
-          car.y = groundAvg;
-          car.vy = 0;
-        }
-      } else {
-        car.y = T.MathUtils.damp(car.y, groundAvg, 26, dt);
-        car.vy = 0;
-      }
+      let hFL, hFR, hRL, hRR, groundAvg, slopePitch, slopeRoll, maxReqY = -1e9;
+      let sampleSpanZ = wheelBaseZ * 2.0;
+      let sampleSpanX = trackW * 2.0;
 
-      const slopePitch = -Math.atan2((hFL + hFR) * 0.5 - (hRL + hRR) * 0.5, wheelBaseZ * 2.0);
-      const slopeRoll = -Math.atan2((hFL + hRL) * 0.5 - (hFR + hRR) * 0.5, trackW * 2.0);
-
-      car.group.position.set(car.x, car.y, car.z);
-      car.group.rotation.order = 'YXZ';
-      car.group.rotation.y = visualYaw;
-      car.group.rotation.x = T.MathUtils.damp(car.group.rotation.x, slopePitch, 18, dt);
-      car.group.rotation.z = T.MathUtils.damp(car.group.rotation.z, slopeRoll, 18, dt);
-
-      // Adjust individual tire suspension only for terrain micro-bumps relative to car plane
-      if (car.wheelMounts) {
-        const curPitch = car.group.rotation.x;
-        const curRoll = car.group.rotation.z;
+      if (car.wheelMounts && car.wheelMounts.length >= 4) {
+        let sumF = 0, cntF = 0, sumR = 0, cntR = 0;
+        let sumPosX = 0, cntPosX = 0, sumNegX = 0, cntNegX = 0;
+        let sumFZ = 0, sumRZ = 0, sumPX = 0, sumNX = 0, sumAll = 0;
+        const wHeights = [];
         for (const wm of car.wheelMounts) {
           const wx = car.x + cosV * wm.baseX + sinV * wm.baseZ;
           const wz = car.z - sinV * wm.baseX + cosV * wm.baseZ;
           const wy = surfaceHeightAt(wx, wz);
-          const planeDeltaY = -Math.sin(curPitch) * wm.baseZ + Math.sin(curRoll) * wm.baseX;
-          const resid = T.MathUtils.clamp((wy - car.y) - planeDeltaY, -0.18, 0.18);
-          wm.steerPivot.position.y = T.MathUtils.damp(wm.steerPivot.position.y, wm.baseY + resid, 22, dt);
+          wHeights.push({ wm, wx, wz, wy });
+          sumAll += wy;
+          if (wm.baseZ >= 0) { sumF += wy; sumFZ += wm.baseZ; cntF++; } else { sumR += wy; sumRZ += wm.baseZ; cntR++; }
+          if (wm.baseX >= 0) { sumPosX += wy; sumPX += wm.baseX; cntPosX++; } else { sumNegX += wy; sumNX += wm.baseX; cntNegX++; }
+        }
+        groundAvg = sumAll / car.wheelMounts.length;
+        const avgF = cntF ? sumF / cntF : groundAvg;
+        const avgR = cntR ? sumR / cntR : groundAvg;
+        const avgPosX = cntPosX ? sumPosX / cntPosX : groundAvg;
+        const avgNegX = cntNegX ? sumNegX / cntNegX : groundAvg;
+        sampleSpanZ = Math.max(0.8, (cntF ? sumFZ / cntF : wheelBaseZ) - (cntR ? sumRZ / cntR : -wheelBaseZ));
+        sampleSpanX = Math.max(0.8, (cntPosX ? sumPX / cntPosX : trackW) - (cntNegX ? sumNX / cntNegX : -trackW));
+
+        // Exact Three.js YXZ right-handed Euler signs:
+        // Front (+Z) higher => pitch < 0 ; Left (+X) higher => roll > 0 !
+        slopePitch = T.MathUtils.clamp(-Math.atan2(avgF - avgR, sampleSpanZ), -0.62, 0.62);
+        slopeRoll = T.MathUtils.clamp(Math.atan2(avgPosX - avgNegX, Math.max(0.6, sampleSpanX * Math.cos(slopePitch))), -0.62, 0.62);
+
+        const sinP = Math.sin(slopePitch);
+        const cosP = Math.cos(slopePitch);
+        const sinR = Math.sin(slopeRoll);
+        for (const wh of wHeights) {
+          const planeY = wh.wm.baseX * sinR * cosP - wh.wm.baseZ * sinP;
+          const reqY = wh.wy - planeY;
+          if (reqY > maxReqY) maxReqY = reqY;
+        }
+        hFL = avgF; hFR = avgF; hRL = avgR; hRR = avgR;
+        car._wheelSamples = wHeights;
+      } else {
+        hFL = surfaceHeightAt(car.x + cosV * trackW + sinV * wheelBaseZ, car.z - sinV * trackW + cosV * wheelBaseZ);
+        hFR = surfaceHeightAt(car.x - cosV * trackW + sinV * wheelBaseZ, car.z + sinV * trackW + cosV * wheelBaseZ);
+        hRL = surfaceHeightAt(car.x + cosV * trackW - sinV * wheelBaseZ, car.z - sinV * trackW - cosV * wheelBaseZ);
+        hRR = surfaceHeightAt(car.x - cosV * trackW - sinV * wheelBaseZ, car.z + sinV * trackW - cosV * wheelBaseZ);
+        groundAvg = (hFL + hFR + hRL + hRR) * 0.25;
+        slopePitch = T.MathUtils.clamp(-Math.atan2((hFL + hFR) * 0.5 - (hRL + hRR) * 0.5, sampleSpanZ), -0.62, 0.62);
+        slopeRoll = T.MathUtils.clamp(Math.atan2((hFL + hRL) * 0.5 - (hFR + hRR) * 0.5, Math.max(0.6, sampleSpanX * Math.cos(slopePitch))), -0.62, 0.62);
+        maxReqY = groundAvg;
+        car._wheelSamples = null;
+      }
+
+      const hCenter = surfaceHeightAt(car.x, car.z);
+      // Small safety lift ONLY on steep slopes so wide tire edges never clip mountain triangles!
+      const slopeMag = Math.abs(slopePitch) + Math.abs(slopeRoll);
+      const slopePad = slopeMag > 0.04 ? Math.min(0.16, slopeMag * 0.24) : 0;
+      const minGroundY = Math.max(groundAvg, hCenter - 0.03, maxReqY) + slopePad;
+
+      // Real airborne hill-jump launch & angular pitch flips off steep mountain crests!
+      if (!car.airborne && Math.abs(car.speed) > 13 && slopePitch < -0.10 && car.y > minGroundY + 0.08) {
+        car.airborne = true;
+        car.vy = Math.abs(car.speed) * Math.sin(-slopePitch) * 0.92;
+        car.airPitch = slopePitch;
+        car.airAngVelX = -(slopePitch * 2.2) - Math.min(2.6, Math.abs(car.speed) * 0.055);
+      }
+
+      if (car.airborne) {
+        car.vy = (car.vy || 0) - 22 * dt;
+        car.y += car.vy * dt;
+        car.airPitch = (car.airPitch || 0) + (car.airAngVelX || 0) * dt;
+        if (car.y <= minGroundY) {
+          car.y = minGroundY;
+          car.vy = 0;
+          car.airborne = false;
+          const upsideDown = Math.abs(Math.sin((car.airPitch || 0) * 0.5)) > 0.75;
+          if (upsideDown) {
+            car.speed = 0;
+            car.flippedTimer = 2.6;
+            models.deformCar(car, 0, (car.rideY || 0.6) + 0.9, 0, 0.30, 2.2);
+            sound.playCrash(0.7);
+            crashShake = Math.min(1.0, crashShake + 0.65);
+            if (car.isFuelTanker && !car.exploded && car.fuseTimer <= 0) car.fuseTimer = 5.0;
+            if (car.isLogHauler && !car.logsSpilled) spillLogsFromTruck(car);
+            say('Car flipped upside down! Press R to flip upright.');
+          } else {
+            car.airPitch = 0;
+            car.airAngVelX = 0;
+            sound.playCrash(0.28);
+          }
+        }
+      } else if (car.y < minGroundY) {
+        // Never sink into hillsides when climbing — snap UP immediately, damp smoothly going down!
+        car.y = minGroundY;
+        car.vy = 0;
+      } else if (car.y > minGroundY + 0.22 && Math.abs(car.speed) > 12) {
+        car.airborne = true;
+        car.vy = Math.max(2.0, Math.abs(car.speed) * Math.sin(Math.max(0.08, -slopePitch)) * 0.75);
+        car.airPitch = slopePitch;
+        car.airAngVelX = -(slopePitch * 1.8) - Math.min(2.2, Math.abs(car.speed) * 0.045);
+      } else if (car.y > minGroundY + 0.16) {
+        car.vy = (car.vy || 0) - 26 * dt;
+        car.y += car.vy * dt;
+        if (car.y <= minGroundY) {
+          car.y = minGroundY;
+          car.vy = 0;
+        }
+      } else {
+        car.y = T.MathUtils.damp(car.y, minGroundY, 28, dt);
+        car.vy = 0;
+      }
+
+      car.group.position.set(car.x, car.y, car.z);
+      car.group.rotation.order = 'YXZ';
+      car.group.rotation.y = visualYaw;
+      if (car.airborne) {
+        car.group.rotation.x = car.airPitch || 0;
+        car.group.rotation.z = T.MathUtils.damp(car.group.rotation.z, slopeRoll * 0.35, 8, dt);
+      } else if (car.flippedTimer > 0) {
+        car.group.rotation.x = Math.PI;
+        car.group.rotation.z = 0.08;
+      } else {
+        car.group.rotation.x = T.MathUtils.damp(car.group.rotation.x, slopePitch, 26, dt);
+        car.group.rotation.z = T.MathUtils.damp(car.group.rotation.z, slopeRoll, 26, dt);
+      }
+
+      // Adjust individual tire suspension strictly ABOVE the terrain surface (never burying tires!)
+      if (car._wheelSamples) {
+        const curPitch = car.group.rotation.x;
+        const curRoll = car.group.rotation.z;
+        const sinCP = Math.sin(curPitch);
+        const cosCP = Math.cos(curPitch);
+        const sinCR = Math.sin(curRoll);
+        for (const wh of car._wheelSamples) {
+          const planeDeltaY = wh.wm.baseX * sinCR * cosCP - wh.wm.baseZ * sinCP;
+          const rawResid = (wh.wy - car.y) - planeDeltaY;
+          const resid = T.MathUtils.clamp(rawResid, -0.06, 0.34);
+          wh.wm.steerPivot.position.y = T.MathUtils.damp(wh.wm.steerPivot.position.y, wh.wm.baseY + resid, 28, dt);
+        }
+      }
+
+      // Realistic dirt & mud spray kicked up by rear tires on mountain slopes!
+      if (!isWrecked && car.wheelMounts && groundAvg > 0.25 && (Math.abs(car.speed) > 1.4 || Math.abs(throttle) > 0.25) && slopeMag > 0.05) {
+        const sprayProb = Math.min(0.9, 0.28 + Math.abs(car.speed) * 0.04 + slopeMag * 0.8);
+        if (Math.random() < sprayProb) {
+          const backWheels = car.wheelMounts.filter((w) => !w.isFront);
+          if (backWheels.length > 0) {
+            const bw = backWheels[Math.floor(Math.random() * backWheels.length)];
+            const bwx = car.x + cosV * bw.baseX + sinV * (bw.baseZ - 0.35);
+            const bwz = car.z - sinV * bw.baseX + cosV * (bw.baseZ - 0.35);
+            const bwy = surfaceHeightAt(bwx, bwz) + 0.14;
+            const mudColors = [0x6b4f35, 0x553c26, 0x7c6244, 0x4d7c3f];
+            const mudCol = mudColors[Math.floor(Math.random() * mudColors.length)];
+            world.spawnParticle(
+              bwx + (Math.random() - 0.5) * 0.28,
+              bwy,
+              bwz + (Math.random() - 0.5) * 0.28,
+              -sinV * (2.2 + Math.random() * 2.4) + (Math.random() - 0.5) * 1.4,
+              1.6 + Math.random() * 1.9,
+              -cosV * (2.2 + Math.random() * 2.4) + (Math.random() - 0.5) * 1.4,
+              mudCol,
+              0.38 + Math.random() * 0.22,
+              0.24 + Math.random() * 0.18
+            );
+          }
         }
       }
 
@@ -4746,7 +5908,7 @@ import { createWorld } from './src/world.js';
 
       car.taillightMat.emissiveIntensity = isWrecked ? 0.08 : (braking ? 1.85 : 0.45);
 
-      if (!isWrecked && car.health < 45 && Math.random() < 0.3) {
+      if (!isWrecked && (car.health / carMaxHp) < 0.35 && Math.random() < 0.3) {
         const hx = car.x + Math.sin(visualYaw) * 1.6;
         const hz = car.z + Math.cos(visualYaw) * 1.6;
         world.spawnParticle(hx, car.y + 0.9, hz, 0, 1.5, 0, 0x475569, 0.55, 0.6);
@@ -4791,8 +5953,9 @@ import { createWorld } from './src/world.js';
       $('speed-val').textContent = Math.round(Math.abs(car.speed) * 4.2);
       $('fuel-pct').textContent = `${Math.round(car.fuel)}%`;
       $('fuel-bar').style.width = `${car.fuel}%`;
-      $('car-hp-pct').textContent = `${Math.round(car.health)}%`;
-      $('car-hp-bar').style.width = `${car.health}%`;
+      const carHpDisplayPct = Math.round((car.health / carMaxHp) * 100);
+      $('car-hp-pct').textContent = `${carHpDisplayPct}%`;
+      $('car-hp-bar').style.width = `${carHpDisplayPct}%`;
 
       sound.updateDriving(!isWrecked, isWrecked ? 0 : Math.min(1, Math.abs(car.speed) / Math.max(12, car.maxSpeed)), isDrifting, car.variant);
       sound.updateFootstep(false, dt, false);
@@ -4880,7 +6043,7 @@ import { createWorld } from './src/world.js';
           } else {
             nx = T.MathUtils.clamp(nx, -1080, 1080);
             nz = T.MathUtils.clamp(nz, -1080, 1080);
-            const col = resolveRectColliders(nx, nz, 0.48, world.getCollidersNear(nx, nz));
+            const col = resolveRectColliders(nx, nz, 0.48, [...world.getCollidersNear(nx, nz), ...getDynamicWorldColliders()]);
             const colCars = resolveVehicleCollisions(null, col.x, col.z, 0.55);
             if (isWalkableLand(colCars.x, colCars.z)) {
               nx = colCars.x;
@@ -5019,6 +6182,9 @@ import { createWorld } from './src/world.js';
       nearRepairGarage = activeCar
         ? world.repairGarages.find((rg) => Math.hypot(activeCar.x - rg.triggerPos.x, activeCar.z - rg.triggerPos.z) < 5.8) || null
         : null;
+      if ($('btn-install-nitro')) {
+        $('btn-install-nitro').classList.toggle('hidden', !(activeCar && nearRepairGarage && !activeCar.hasNitro));
+      }
       nearRaceGrid = !!(activeCar && !raceState.active && Math.hypot(activeCar.x - world.raceStartPos.x, activeCar.z - world.raceStartPos.z) < 7.8);
       nearKartGrid = !!(activeCar && activeCar.variant === 'kart' && !kartState.active && Math.hypot(activeCar.x - (-116), activeCar.z - 126) < 7.2);
     } else {
@@ -5026,6 +6192,7 @@ import { createWorld } from './src/world.js';
         inDriveThru = false;
         $('drivethru-panel').classList.add('hidden');
       }
+      if ($('btn-install-nitro')) $('btn-install-nitro').classList.add('hidden');
       nearFuelStation = null;
       nearRepairGarage = null;
       nearRaceGrid = false;
@@ -5062,6 +6229,84 @@ import { createWorld } from './src/world.js';
     updatePoliceAndHeli(dt);
     updateNoltTaxi(dt);
     updateCompanion(dt);
+
+    // NovaFreight Logistics Trucks AI + Fuel Tanker 5s Fuse Explosion + Log Hauler Spill!
+    for (const tc of world.logisticsTrucks || []) {
+      if (tc.fuseTimer > 0 && !tc.exploded) {
+        const prevSec = Math.ceil(tc.fuseTimer);
+        tc.fuseTimer = Math.max(0, tc.fuseTimer - dt);
+        if (Math.random() < 0.7) {
+          world.spawnParticle(tc.x, (tc.y || 0) + 1.8, tc.z, (Math.random() - 0.5) * 2, 2.5, (Math.random() - 0.5) * 2, 0xf97316, 0.45, 0.85);
+        }
+        if (Math.ceil(tc.fuseTimer) !== prevSec && tc.fuseTimer > 0) {
+          say(`Fuel Tanker exploding in ${Math.ceil(tc.fuseTimer)}s!`);
+        }
+        if (tc.fuseTimer <= 0) {
+          tc.exploded = true;
+          tc.wrecked = true;
+          tc.health = 0;
+          triggerExplosion(tc.x, tc.y || 0, tc.z, 22);
+        }
+      }
+      if (tc.isLogHauler && tc.wrecked && !tc.logsSpilled) {
+        spillLogsFromTruck(tc);
+      }
+      if (!tc.occupied && !tc.wrecked && !tc.exploded && tc.aiTarget && tc.aiStart) {
+        const dx = tc.aiTarget.x - tc.x;
+        const dz = tc.aiTarget.z - tc.z;
+        const dist = Math.hypot(dx, dz);
+        if (dist < 10) {
+          const tmp = tc.aiTarget;
+          tc.aiTarget = tc.aiStart;
+          tc.aiStart = tmp;
+        } else {
+          tc.heading = Math.atan2(dx, dz);
+          const spd = tc.aiSpeed || 11.5;
+          tc.x += (dx / dist) * spd * dt;
+          tc.z += (dz / dist) * spd * dt;
+          tc.y = surfaceHeightAt(tc.x, tc.z);
+          tc.group.position.set(tc.x, tc.y, tc.z);
+          tc.group.rotation.y = tc.heading;
+          for (const w of tc.wheels || []) w.rotation.x += spd * dt * 1.8;
+        }
+      }
+    }
+
+    // Forest Wildlife Wandering (Deer, Bears, Foxes)
+    for (const an of world.wildlife || []) {
+      an.timer -= dt;
+      if (an.timer <= 0) {
+        an.timer = 2.0 + Math.random() * 3.5;
+        const dxH = an.homeX - an.x;
+        const dzH = an.homeZ - an.z;
+        if (Math.hypot(dxH, dzH) > an.radius) an.heading = Math.atan2(dxH, dzH);
+        else an.heading += (Math.random() - 0.5) * 1.8;
+      }
+      const spd = an.kind === 'deer' ? 2.4 : (an.kind === 'fox' ? 2.1 : 1.3);
+      an.x += Math.sin(an.heading) * spd * dt;
+      an.z += Math.cos(an.heading) * spd * dt;
+      an.y = surfaceHeightAt(an.x, an.z);
+      an.group.position.set(an.x, an.y, an.z);
+      an.group.rotation.y = an.heading;
+    }
+
+    // Novaterra City Zoo Animals Wandering inside enclosure
+    if (world.zoo && world.zoo.animals) {
+      for (const za of world.zoo.animals) {
+        za.timer -= dt;
+        if (za.timer <= 0) {
+          za.timer = 2.2 + Math.random() * 3.0;
+          const dxB = za.baseX - za.x;
+          const dzB = za.baseZ - za.z;
+          if (Math.hypot(dxB, dzB) > 6.5) za.heading = Math.atan2(dxB, dzB);
+          else za.heading += (Math.random() - 0.5) * 1.6;
+        }
+        za.x += Math.sin(za.heading) * 1.15 * dt;
+        za.z += Math.cos(za.heading) * 1.15 * dt;
+        za.group.position.set(za.x, 0.08, za.z);
+        za.group.rotation.y = za.heading;
+      }
+    }
 
     // Collectibles
     if (!activeInterior) {
@@ -5149,6 +6394,20 @@ import { createWorld } from './src/world.js';
             const labels = { wood: 'Gather Wood Log', iron: 'Mine Iron Ore', rubber: 'Collect Rubber', plastic: 'Collect Plastic' };
             near = { type: 'resource', name: labels[rn.kind] || 'Gather Resource', node: rn };
             best = d;
+          }
+        }
+        for (const md of world.mafiaDealers || []) {
+          const d = Math.hypot(player.x - md.x, player.z - md.z);
+          if (d < 3.4 && d < best) {
+            near = { type: 'mafia_dealer', name: `Trade with ${md.name}` };
+            best = d;
+          }
+        }
+        if (world.zoo && !state.zooTicket) {
+          const dZ = Math.hypot(player.x - world.zoo.kioskX, player.z - world.zoo.kioskZ);
+          if (dZ < 4.5 && dZ < best) {
+            near = { type: 'zoo_kiosk', name: 'Buy City Zoo Ticket ($25)' };
+            best = dZ;
           }
         }
         for (const pl of world.outsidePlaces) {

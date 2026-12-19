@@ -12,6 +12,7 @@ export function createWorld(T, scene, tex, models, isSoftwareGl) {
     createRobot,
     createCar,
     createBicycle,
+    createPoliceBike,
     createShip,
     createHelicopter,
     createTank,
@@ -29,6 +30,12 @@ export function createWorld(T, scene, tex, models, isSoftwareGl) {
     createDriveThruBuilding,
     createFuelStation,
     createRepairGarage,
+    createAnimal,
+    createShowroom,
+    createCivicLandmark,
+    createLogProp,
+    createRoadblockProp,
+    makeLabelTexture,
     createFootballStadium,
     createInteriorZone,
   } = models;
@@ -444,14 +451,14 @@ export function createWorld(T, scene, tex, models, isSoftwareGl) {
     targetGroup.add(m);
   }
 
-  // 1. Timberpeak Alpine North
-  buildMountainMesh(0, -206, 330, 228, 76, 54, 0x5f9452, 0x6b7280, 0xf1f5f9, 7.5, 16.5, zoneById.timberpeak.group);
-  // 2. Redrock Western Sandstone Highlands
-  buildMountainMesh(-365, 148, 162, 156, 36, 36, 0xa87950, 0xb45309, 0xfde68a, 5.5, 13.5, zoneById.redrock.group);
-  // 3. Pinecrest Northern Forest Peaks
-  buildMountainMesh(-440, -412, 232, 176, 44, 38, 0x3f6e44, 0x64748b, 0xe2e8f0, 7.0, 15.8, zoneById.pinecrest.group);
-  // 4. Goldfield Eastern Highland Ridge
-  buildMountainMesh(300, -420, 192, 132, 38, 30, 0x659254, 0x78716c, 0xf1f5f9, 6.0, 13.2, zoneById.goldfield.group);
+  // 1. Timberpeak Alpine North (Earthy brown dirt base -> lush green -> rocky slopes -> alpine snow tips!)
+  buildMountainMesh(0, -206, 330, 228, 104, 76, 0x6f5133, 0x4d7c3f, 0xe5e7eb, 5.2, 16.2, zoneById.timberpeak.group);
+  // 2. Redrock Western Sandstone Highlands (Rich terracotta & earthy brown canyon!)
+  buildMountainMesh(-365, 148, 162, 156, 36, 36, 0x8b5a2b, 0x6d4c3d, 0xd6b17f, 4.5, 13.0, zoneById.redrock.group);
+  // 3. Pinecrest Northern Forest Peaks (Forest green & dark loam brown rock!)
+  buildMountainMesh(-440, -412, 232, 176, 44, 38, 0x3b6e3c, 0x6b533b, 0xdbeafe, 6.0, 15.6, zoneById.pinecrest.group);
+  // 4. Goldfield Eastern Highland Ridge (Warm ochre dirt & sage grass!)
+  buildMountainMesh(300, -420, 192, 132, 38, 30, 0x5c7c42, 0x7a5c3e, 0xf1f5f9, 5.0, 12.8, zoneById.goldfield.group);
 
   // Paved Switchback Mountain Road + Guardrails
   const mtPosts = stdMat(0xe2e8f0, 0.6, 0.2);
@@ -825,9 +832,11 @@ export function createWorld(T, scene, tex, models, isSoftwareGl) {
       tg.add(crown);
       trees.push({ crown, phase: x * 0.3 + z * 0.2 });
     }
-    zone.group.add(tg);
+    const targetGroup = (zone && zone.group) ? zone.group : (zone && typeof zone.add === 'function' ? zone : scene);
+    const targetCols = (zone && Array.isArray(zone.colliders)) ? zone.colliders : globalColliders;
+    targetGroup.add(tg);
     // Solid collidable tree trunk!
-    zone.colliders.push({ minX: x - 0.5, maxX: x + 0.5, minZ: z - 0.5, maxZ: z + 0.5 });
+    targetCols.push({ minX: x - 0.5, maxX: x + 0.5, minZ: z - 0.5, maxZ: z + 0.5 });
   }
 
   function registerBuilding(cfg, interiorKind = null, interiorCoords = null, zone = zCap, yOffset = 0) {
@@ -951,14 +960,35 @@ export function createWorld(T, scene, tex, models, isSoftwareGl) {
   winMats.push(driveThru.winMat);
   zCap.colliders.push(driveThru.bounds);
 
-  const fs1 = createFuelStation({ x: 52, z: -50, rotY: 0 });
-  const fs2 = createFuelStation({ x: -53, z: -18, rotY: Math.PI / 2 });
-  const fsH1 = createFuelStation({ x: -136, z: -14, rotY: 0 });
-  const fsH2 = createFuelStation({ x: 14, z: -92, rotY: -Math.PI / 2 });
-  const fsH3 = createFuelStation({ x: 14, z: 142, rotY: -Math.PI / 2 });
-  const fsH4 = createFuelStation({ x: -320, z: -14, rotY: 0 });
-  const fsH5 = createFuelStation({ x: 195, z: -228, rotY: Math.PI });
-  [fs1, fs2, fsH1, fsH2, fsH3, fsH4, fsH5].forEach((fs) => {
+  const fuelBrands = [
+    { brand: 'NovaFuel', color: 0x22c55e, hex: '#22c55e' },
+    { brand: 'FuFuEL', color: 0xf97316, hex: '#f97316' },
+    { brand: 'VoltPeak', color: 0x38bdf8, hex: '#38bdf8' },
+    { brand: 'TurboDrop', color: 0xef4444, hex: '#ef4444' },
+    { brand: 'AeroGas', color: 0xa855f7, hex: '#a855f7' },
+    { brand: 'EcoSpark', color: 0x10b981, hex: '#10b981' },
+    { brand: 'NitroPump', color: 0xfacc15, hex: '#facc15' },
+    { brand: 'SunOil', color: 0xf59e0b, hex: '#f59e0b' },
+    { brand: 'GasZilla', color: 0x84cc16, hex: '#84cc16' },
+    { brand: 'GoJuice', color: 0xec4899, hex: '#ec4899' },
+    { brand: 'Fuelio', color: 0x06b6d4, hex: '#06b6d4' },
+    { brand: 'PetrolX', color: 0xf43f5e, hex: '#f43f5e' },
+  ];
+  let _fuelBrandIdx = 0;
+  const nextFuelBrand = () => fuelBrands[_fuelBrandIdx++ % fuelBrands.length];
+
+  const fsSpecs = [
+    { x: 52, z: -50, rotY: 0 },
+    { x: -53, z: -18, rotY: Math.PI / 2 },
+    { x: -136, z: -14, rotY: 0 },
+    { x: 14, z: -92, rotY: -Math.PI / 2 },
+    { x: 14, z: 142, rotY: -Math.PI / 2 },
+    { x: -320, z: -14, rotY: 0 },
+    { x: 195, z: -228, rotY: Math.PI },
+  ];
+  fsSpecs.forEach((sp) => {
+    const b = nextFuelBrand();
+    const fs = createFuelStation({ x: sp.x, z: sp.z, rotY: sp.rotY, brand: b.brand, brandColor: b.color, brandHex: b.hex });
     scene.add(fs.group);
     globalColliders.push(fs.bounds);
     fuelStations.push(fs);
@@ -967,9 +997,9 @@ export function createWorld(T, scene, tex, models, isSoftwareGl) {
   const rg1 = createRepairGarage({ x: 18, z: 54, rotY: Math.PI });
   const rg2 = createRepairGarage({ x: -178, z: -14, rotY: Math.PI / 2 });
   zCap.group.add(rg1.group);
-  zCap.colliders.push(rg1.bounds);
+  (rg1.colliders || [rg1.bounds]).forEach((c) => { zCap.colliders.push(c); globalColliders.push(c); });
   zTrack.group.add(rg2.group);
-  zTrack.colliders.push(rg2.bounds);
+  (rg2.colliders || [rg2.bounds]).forEach((c) => { zTrack.colliders.push(c); globalColliders.push(c); });
   repairGarages.push(rg1, rg2);
 
   // Capital Skyscrapers & Villas (All Enterable!)
@@ -1364,7 +1394,8 @@ export function createWorld(T, scene, tex, models, isSoftwareGl) {
     }
 
     if (hasCityFuel) {
-      const fs = createFuelStation({ x: city.cx + 22, z: city.cz - 22, rotY: 0 });
+      const b = nextFuelBrand();
+      const fs = createFuelStation({ x: city.cx + 22, z: city.cz - 22, rotY: 0, brand: b.brand, brandColor: b.color, brandHex: b.hex });
       fs.group.position.y = yBase;
       zObj.group.add(fs.group);
       zObj.colliders.push(fs.bounds);
@@ -1374,7 +1405,7 @@ export function createWorld(T, scene, tex, models, isSoftwareGl) {
       const rg = createRepairGarage({ x: city.cx - 22, z: city.cz + 22, rotY: Math.PI });
       rg.group.position.y = yBase;
       zObj.group.add(rg.group);
-      zObj.colliders.push(rg.bounds);
+      (rg.colliders || [rg.bounds]).forEach((c) => { zObj.colliders.push(c); globalColliders.push(c); });
       repairGarages.push(rg);
     }
 
@@ -1642,8 +1673,28 @@ export function createWorld(T, scene, tex, models, isSoftwareGl) {
   // === ALL 9 DRIVABLE CAR TYPES WITH INDIVIDUAL REALISTIC SPEEDS ===
   // Speeds toned down for realistic control, each tier strictly distinct!
   const cars = [];
+  // Realistic class-based chassis durability (G-Wagon/Monster/Bus/LogTruck >>> SUV/Jeep >>> Sedan/Taxi >>> Supercars/F1)
+  function getCarMaxHealth(variant) {
+    if (variant === 'monster') return 380;
+    if (variant === 'truck_log') return 320;
+    if (variant === 'g6x6') return 300;
+    if (variant === 'bus') return 280;
+    if (variant === 'truck_fuel') return 230;
+    if (variant === 'police' || variant === 'suv') return 230;
+    if (variant === 'jeep') return 215;
+    if (variant === 'nolt') return 180;
+    if (variant === 'taxi') return 170;
+    if (variant === 'sedan') return 165;
+    if (variant === 'lamborghini') return 160;
+    if (variant === 'koenigsegg' || variant === 'mclaren') return 155;
+    if (variant === 'f1') return 140;
+    if (variant === 'kart') return 130;
+    return 170;
+  }
+
   function spawnDrivableCar(opts, x, z, rotY) {
     const car = createCar(opts);
+    const maxHp = getCarMaxHealth(opts.variant);
     const y = getTerrainHeight(x, z);
     car.group.position.set(x, y, z);
     car.group.rotation.y = rotY;
@@ -1663,7 +1714,8 @@ export function createWorld(T, scene, tex, models, isSoftwareGl) {
       doorOpen: 0,
       nitro: 100,
       fuel: 100,
-      health: 100,
+      maxHealth: maxHp,
+      health: maxHp,
       wrecked: false,
       hitCd: 0,
       lightsOn: false,
@@ -1679,6 +1731,10 @@ export function createWorld(T, scene, tex, models, isSoftwareGl) {
   spawnDrivableCar({ color: 0xd97706, variant: 'jeep', name: 'Trailblazer Jeep', maxSpeed: 60 }, 9.5, -11.5, -Math.PI / 2);
   spawnDrivableCar({ color: 0x1e293b, variant: 'suv', name: 'Apex Luxury SUV', maxSpeed: 63 }, 28, -9.5, 0);
   spawnDrivableCar({ color: 0x0284c7, variant: 'monster', name: 'Colossus Monster Truck', maxSpeed: 60 }, -8.5, -42, Math.PI);
+  spawnDrivableCar({ color: 0xef4444, variant: 'monster', name: 'Titan Crusher Monster', maxSpeed: 60 }, 24, -108, 0);
+  spawnDrivableCar({ color: 0xf97316, variant: 'monster', name: 'Magma 4x4 Monster', maxSpeed: 60 }, -340, 120, Math.PI / 2);
+  spawnDrivableCar({ color: 0x22c55e, variant: 'monster', name: 'Emerald Beast Monster', maxSpeed: 60 }, 28, 196, 0);
+  spawnDrivableCar({ color: 0xa855f7, variant: 'monster', name: 'Apex Stomper Monster', maxSpeed: 60 }, 310, -340, Math.PI);
   spawnDrivableCar({ color: 0x2563eb, variant: 'sedan', name: 'Urban Cruiser Sedan', maxSpeed: 61 }, 42, 6.5, -Math.PI / 2);
   spawnDrivableCar({ color: 0xdc2626, variant: 'f1', name: 'Formula 1 GP Racer', maxSpeed: 71.5 }, -156, 12, 0);
   // Go-Karts parked in Apex Karting Arena pit lane (-118, 108)!
@@ -1686,24 +1742,213 @@ export function createWorld(T, scene, tex, models, isSoftwareGl) {
   spawnDrivableCar({ color: 0x22c55e, variant: 'kart', name: 'Emerald Pro Go-Kart #2', maxSpeed: 60 }, -106, 126, Math.PI / 2);
   // Drivable City Transit Bus
   spawnDrivableCar({ color: 0x0284c7, variant: 'bus', name: 'MetroBus #01 Coach', maxSpeed: 60 }, 28, 8.5, 0);
-  // Extra cars outside cities + 2 Parked Police Cruisers at HQ (slower than player cars!)
+  // Extra cars outside cities + 2 Parked Police Cruisers at HQ
   spawnDrivableCar({ color: 0x10b981, variant: 'jeep', name: 'Canyon Jeep 4x4', maxSpeed: 60 }, -495, 240, 0);
   spawnDrivableCar({ color: 0xef4444, variant: 'mclaren', name: 'Sunvale McLaren', maxSpeed: 69 }, 460, 232, Math.PI / 2);
-  spawnDrivableCar({ color: 0x0f172a, variant: 'police', name: 'Novaterra Police Interceptor', maxSpeed: 48 }, 46, 124, Math.PI);
-  spawnDrivableCar({ color: 0x0f172a, variant: 'police', name: 'Novaterra Police Unit #02', maxSpeed: 48 }, 70, 124, Math.PI);
+  spawnDrivableCar({ color: 0x0f172a, variant: 'police', name: 'Novaterra Police Interceptor', maxSpeed: 58 }, 46, 124, Math.PI);
+  spawnDrivableCar({ color: 0x0f172a, variant: 'police', name: 'Novaterra Police Unit #02', maxSpeed: 58 }, 70, 124, Math.PI);
+
+  // === LAMBORGHINI AUTOMOBILI SHOWROOM (Walk in & steal a Lambo!) ===
+  const lamboShowroom = createShowroom({ x: -82, z: -26, rotY: 0 });
+  scene.add(lamboShowroom.group);
+  lamboShowroom.colliders.forEach((c) => globalColliders.push(c));
+  spawnDrivableCar({ color: 0x84cc16, variant: 'lamborghini', name: 'Lamborghini Huracán Evo', maxSpeed: 72 }, -86.5, -26, 0.25);
+  spawnDrivableCar({ color: 0xfacc15, variant: 'lamborghini', name: 'Lamborghini Aventador SVJ', maxSpeed: 74 }, -77.5, -26, -0.25);
+  cars[cars.length - 2].showroomCar = true;
+  cars[cars.length - 1].showroomCar = true;
+
+  // === NOVAFREIGHT LOGISTICS DEPOT & DRIVABLE/AI HEAVY TRUCKS (Fuel Tankers & Log Haulers!) ===
+  const logisticsDepot = createCivicLandmark({ kind: 'logistics', x: -165, z: -125, rotY: Math.PI / 2, label: 'NOVAFREIGHT DEPOT' });
+  scene.add(logisticsDepot.group);
+  globalColliders.push(logisticsDepot.bounds);
+
+  const logisticsTrucks = [];
+  const truckSpecs = [
+    { variant: 'truck_fuel', color: 0xdc2626, name: 'NovaFuel Tanker Truck #1', x: -146, z: 0, h: Math.PI / 2, tx: -500, tz: 0 },
+    { variant: 'truck_log', color: 0xd97706, name: 'TimberHaul Log Truck #1', x: -340, z: 0, h: -Math.PI / 2, tx: 0, tz: 0 },
+    { variant: 'truck_fuel', color: 0x0284c7, name: 'VoltPeak Tanker Truck #2', x: 0, z: 320, h: Math.PI, tx: 0, tz: 540 },
+    { variant: 'truck_log', color: 0x15803d, name: 'ForestLine Log Truck #2', x: -500, z: -150, h: 0, tx: -500, tz: -560 },
+  ];
+  for (const ts of truckSpecs) {
+    spawnDrivableCar({ color: ts.color, variant: ts.variant, name: ts.name, maxSpeed: 56 }, ts.x, ts.z, ts.h);
+    const tc = cars[cars.length - 1];
+    tc.isLogistics = true;
+    tc.isFuelTanker = ts.variant === 'truck_fuel';
+    tc.isLogHauler = ts.variant === 'truck_log';
+    tc.fuseTimer = 0;
+    tc.exploded = false;
+    tc.logsSpilled = false;
+    tc.aiTarget = { x: ts.tx, z: ts.tz };
+    tc.aiStart = { x: ts.x, z: ts.z };
+    tc.aiSpeed = 12.5;
+    logisticsTrucks.push(tc);
+  }
+
+  // === FILL EMPTY COUNTRYSIDE WITH PARKS, SCHOOLS, UNIVERSITIES, MUSEUMS, THEATERS, SUPERMARKETS, HYPERMARKETS & MALLS ===
+  const civicLandmarks = [
+    { kind: 'university', x: -145, z: 185, rotY: 0, label: 'NOVATERRA UNIVERSITY' },
+    { kind: 'mall', x: 145, z: -155, rotY: Math.PI / 2, label: 'GRAND APEX MALL' },
+    { kind: 'hypermarket', x: -245, z: 155, rotY: 0, label: 'MEGA HYPERMART' },
+    { kind: 'supermarket', x: -110, z: -175, rotY: 0, label: 'FRESH MARKET' },
+    { kind: 'museum', x: -280, z: -135, rotY: Math.PI / 4, label: 'NATIONAL MUSEUM' },
+    { kind: 'theater', x: 92, z: -175, rotY: 0, label: 'SOLARIS THEATER' },
+    { kind: 'school', x: -130, z: 330, rotY: Math.PI / 2, label: 'GREENVALE SCHOOL' },
+    { kind: 'supermarket', x: -395, z: 365, rotY: 0, label: 'CANYON MART' },
+    { kind: 'hypermarket', x: -360, z: -310, rotY: Math.PI, label: 'NORTH HYPERMART' },
+    { kind: 'school', x: 350, z: -310, rotY: 0, label: 'SKYPORT ACADEMY' },
+    { kind: 'mall', x: -160, z: 420, rotY: 0, label: 'LIBERTY PLAZA MALL' },
+    { kind: 'museum', x: 120, z: 390, rotY: -Math.PI / 2, label: 'MARITIME MUSEUM' },
+  ];
+  for (const lm of civicLandmarks) {
+    const b = createCivicLandmark(lm);
+    scene.add(b.group);
+    globalColliders.push(b.bounds);
+  }
+
+  // Countryside Parks
+  for (const [px, pz] of [[-130, 50], [95, -135], [-210, 260], [-390, -100], [180, -340], [-360, 440]]) {
+    addBox(scene, 24, 0.12, 24, groundMat, px, 0.04, pz, false);
+    addBox(scene, 24, 0.13, 3.0, sidewalkMat, px, 0.045, pz, false);
+    addBox(scene, 3.0, 0.13, 24, sidewalkMat, px, 0.045, pz, false);
+    addCyl(scene, 2.6, 2.8, 0.45, 12, stoneMat, px, 0.24, pz);
+    addCyl(scene, 2.0, 2.0, 0.35, 12, stdMat(0x38bdf8, 0.15, 0.2), px, 0.4, pz, false);
+    parkZones.push({ name: 'Countryside Park', x: px, z: pz, half: 12 });
+  }
+
+  // === DENSE FORESTS WITH ROAMING WILDLIFE ANIMALS (Deer, Bears, Foxes!) ===
+  const wildlife = [];
+  const forestCenters = [
+    { x: -185, z: -265, r: 46 },
+    { x: -375, z: -380, r: 52 },
+    { x: -395, z: 185, r: 42 },
+    { x: 185, z: -365, r: 48 },
+    { x: -205, z: 365, r: 44 },
+  ];
+  const animalKinds = ['deer', 'bear', 'fox'];
+  const forestZone = { group: scene, colliders: globalColliders };
+  forestCenters.forEach((fc, fi) => {
+    for (let i = 0; i < 22; i++) {
+      const a = (i * 2.3999) + fi;
+      const dist = 6 + Math.sqrt((i + 1) / 22) * fc.r;
+      const tx = fc.x + Math.cos(a) * dist;
+      const tz = fc.z + Math.sin(a) * dist;
+      if (isOnRoadOrTrack(tx, tz, 9.5) || isWaterAt(tx, tz)) continue;
+      addVoxelTree(tx, tz, i % 3 === 0 ? 'pine' : 'oak', 1.15 + (i % 4) * 0.16, forestZone, getTerrainHeight(tx, tz));
+    }
+    for (let ai = 0; ai < 4; ai++) {
+      const kind = animalKinds[(fi + ai) % animalKinds.length];
+      const an = createAnimal(kind);
+      const ax = fc.x + (Math.random() - 0.5) * 28;
+      const az = fc.z + (Math.random() - 0.5) * 28;
+      const ay = getTerrainHeight(ax, az);
+      an.group.position.set(ax, ay, az);
+      scene.add(an.group);
+      wildlife.push({
+        group: an.group, kind, x: ax, y: ay, z: az,
+        homeX: fc.x, homeZ: fc.z, radius: fc.r * 0.7,
+        heading: Math.random() * Math.PI * 2, timer: 1 + Math.random() * 3,
+      });
+    }
+  });
+
+  // === TICKET-GATED NOVATERRA CITY ZOO (Blocks entry until $25 ticket purchased!) ===
+  const zoo = {
+    x: -165,
+    z: 62,
+    halfW: 26,
+    halfD: 22,
+    gateX: -165,
+    gateZ: 84,
+    kioskX: -158,
+    kioskZ: 87,
+    gateMesh: null,
+    gateCollider: { minX: -169.5, maxX: -160.5, minZ: 83.2, maxZ: 84.8 },
+    animals: [],
+  };
+  const zooFenceMat = stdMat(0x78350f, 0.85, 0.08);
+  const zooFloor = addBox(scene, zoo.halfW * 2, 0.1, zoo.halfD * 2, groundMat, zoo.x, 0.03, zoo.z, false);
+  // North, West, East fences + South split around ticket gate
+  addBox(scene, zoo.halfW * 2, 2.8, 0.6, zooFenceMat, zoo.x, 1.4, zoo.z - zoo.halfD, true);
+  globalColliders.push({ minX: zoo.x - zoo.halfW, maxX: zoo.x + zoo.halfW, minZ: zoo.z - zoo.halfD - 0.5, maxZ: zoo.z - zoo.halfD + 0.5 });
+  addBox(scene, 0.6, 2.8, zoo.halfD * 2, zooFenceMat, zoo.x - zoo.halfW, 1.4, zoo.z, true);
+  globalColliders.push({ minX: zoo.x - zoo.halfW - 0.5, maxX: zoo.x - zoo.halfW + 0.5, minZ: zoo.z - zoo.halfD, maxZ: zoo.z + zoo.halfD });
+  addBox(scene, 0.6, 2.8, zoo.halfD * 2, zooFenceMat, zoo.x + zoo.halfW, 1.4, zoo.z, true);
+  globalColliders.push({ minX: zoo.x + zoo.halfW - 0.5, maxX: zoo.x + zoo.halfW + 0.5, minZ: zoo.z - zoo.halfD, maxZ: zoo.z + zoo.halfD });
+  addBox(scene, 21.5, 2.8, 0.6, zooFenceMat, zoo.x - 15.2, 1.4, zoo.z + zoo.halfD, true);
+  globalColliders.push({ minX: zoo.x - zoo.halfW, maxX: zoo.gateX - 4.5, minZ: zoo.gateZ - 0.5, maxZ: zoo.gateZ + 0.5 });
+  addBox(scene, 21.5, 2.8, 0.6, zooFenceMat, zoo.x + 15.2, 1.4, zoo.z + zoo.halfD, true);
+  globalColliders.push({ minX: zoo.gateX + 4.5, maxX: zoo.x + zoo.halfW, minZ: zoo.gateZ - 0.5, maxZ: zoo.gateZ + 0.5 });
+  zoo.gateMesh = addBox(scene, 9.0, 2.6, 0.45, stdMat(0xdc2626, 0.4, 0.4, null, { emissive: 0x991b1b, emissiveIntensity: 0.35 }), zoo.gateX, 1.3, zoo.gateZ, true);
+  // Zoo Entrance Sign & Ticket Kiosk
+  const zooSign = new T.Mesh(new T.PlaneGeometry(11, 2.1), new T.MeshBasicMaterial({ map: makeLabelTexture('CITY ZOO', '#14532d', '#fde047', 'TICKET REQUIRED · $25') }));
+  zooSign.position.set(zoo.gateX, 4.4, zoo.gateZ + 0.3);
+  scene.add(zooSign);
+  addBox(scene, 2.8, 2.6, 2.2, stdMat(0x166534, 0.7, 0.1), zoo.kioskX, 1.3, zoo.kioskZ, true);
+  globalColliders.push({ minX: zoo.kioskX - 1.5, maxX: zoo.kioskX + 1.5, minZ: zoo.kioskZ - 1.2, maxZ: zoo.kioskZ + 1.2 });
+  // Animals inside Zoo!
+  [['lion', -178, 56], ['lion', -173, 52], ['giraffe', -154, 54], ['elephant', -164, 48], ['bear', -150, 68], ['deer', -176, 70]].forEach(([k, ax, az]) => {
+    const an = createAnimal(k);
+    an.group.position.set(ax, 0.08, az);
+    an.group.rotation.y = Math.random() * Math.PI * 2;
+    scene.add(an.group);
+    zoo.animals.push({ group: an.group, kind: k, x: ax, z: az, baseX: ax, baseZ: az, heading: Math.random() * Math.PI * 2, timer: 1.5 + Math.random() * 2 });
+  });
+
+  // === BACK-ALLEY MAFIA ARMS DEALERS (Hidden in deep alleys — Police NEVER touch them!) ===
+  const mafiaDealers = [
+    { id: 'mafia_cap', name: 'Don Marco (Black Market)', x: -64, z: -64, cityId: 'capital' },
+    { id: 'mafia_nur', name: 'Viktor (Arms Broker)', x: -242, z: -48, cityId: 'nurburg' },
+    { id: 'mafia_em', name: 'Sal (Dockside Dealer)', x: 256, z: 36, cityId: 'emerald' },
+  ].map((m) => {
+    const ch = createCharacter({ shirt: 0x0f172a, pants: 0x111827, hair: 0x09090b, skin: 0xe6bc9c });
+    const my = m.cityId === 'emerald' ? 0.78 : getTerrainHeight(m.x, m.z);
+    ch.group.position.set(m.x, my, m.z);
+    scene.add(ch.group);
+    // Subtle dark crimson floor ring so players can spot them inside the alley
+    const ring = addCyl(scene, 1.35, 1.35, 0.06, 16, stdMat(0x991b1b, 0.3, 0.2, null, { emissive: 0xdc2626, emissiveIntensity: 0.55 }), m.x, my + 0.04, m.z, false);
+    return { ...m, group: ch.group, y: my, ring, isMafiaDealer: true };
+  });
+
+  // === SPILLED LOGS & POLICE ROADBLOCK POOLS ===
+  const spilledLogs = Array.from({ length: 18 }, () => {
+    const mesh = createLogProp();
+    mesh.visible = false;
+    scene.add(mesh);
+    return { mesh, active: false, x: 0, y: 0, z: 0, yaw: 0, collider: null };
+  });
+
+  const roadblocks = Array.from({ length: 6 }, () => {
+    const mesh = createRoadblockProp();
+    mesh.visible = false;
+    scene.add(mesh);
+    return { mesh, active: false, x: 0, y: 0, z: 0, yaw: 0, collider: null };
+  });
+
+  // === DISMOUNTED CRUISER OFFICERS POOL (Visible armed cops stepping out of stopped cars!) ===
+  const dismountedCops = Array.from({ length: 6 }, () => {
+    const ch = createCharacter({ shirt: 0x1e3a8a, pants: 0x0f172a, hair: 0x1f2937, skin: 0xf1c27d });
+    models.setCharacterWeapon(ch, 'pistol');
+    ch.group.visible = false;
+    scene.add(ch.group);
+    return { ...ch, active: false, x: 0, y: 0, z: 0, heading: 0, shootCd: 0, hp: 90, ownerIdx: -1 };
+  });
 
   // Nolt On-Demand Chauffeur Taxi Sedan
   const noltTaxi = {
     ...createCar({ color: 0xf8fafc, variant: 'nolt', name: 'Nolt Priority Ride', maxSpeed: 62 }),
-    x: -24,
+    x: -36,
     y: 0,
-    z: -42,
+    z: -36,
     heading: Math.PI / 2,
     speed: 0,
+    maxHealth: getCarMaxHealth('nolt'),
+    health: getCarMaxHealth('nolt'),
     active: false,
     phase: 'idle', // 'idle' | 'coming' | 'waiting' | 'driving'
     targetX: 0,
     targetZ: 0,
+    route: [],
+    routeIdx: 0,
     destName: '',
     fare: 0,
   };
@@ -1711,20 +1956,162 @@ export function createWorld(T, scene, tex, models, isSoftwareGl) {
   noltTaxi.group.rotation.y = noltTaxi.heading;
   scene.add(noltTaxi.group);
 
+  // === ROAD-NETWORK SHORTEST-PATH ROUTER (Dijkstra over real Novaterra highways & city grids!) ===
+  const roadNodes = [];
+  const roadAdj = [];
+  const roadNodeMap = new Map();
+  function addRoadNode(x, z) {
+    const rx = Math.round(x);
+    const rz = Math.round(z);
+    const key = `${rx},${rz}`;
+    if (roadNodeMap.has(key)) return roadNodeMap.get(key);
+    const id = roadNodes.length;
+    roadNodes.push({ x: rx, z: rz });
+    roadAdj.push([]);
+    roadNodeMap.set(key, id);
+    return id;
+  }
+  function linkRoadNodes(a, b) {
+    if (a === b) return;
+    const d = Math.hypot(roadNodes[a].x - roadNodes[b].x, roadNodes[a].z - roadNodes[b].z);
+    if (!roadAdj[a].some((e) => e.to === b)) roadAdj[a].push({ to: b, w: d });
+    if (!roadAdj[b].some((e) => e.to === a)) roadAdj[b].push({ to: a, w: d });
+  }
+  function addRoadChain(pts) {
+    let prev = null;
+    for (const [px, pz] of pts) {
+      const id = addRoadNode(px, pz);
+      if (prev !== null) linkRoadNodes(prev, id);
+      prev = id;
+    }
+  }
+  // 1. Capital 5x5 asphalt street grid intersections
+  const capIds = roadOffsets.map((x) => roadOffsets.map((z) => addRoadNode(x, z)));
+  for (let i = 0; i < roadOffsets.length; i++) {
+    for (let j = 0; j < roadOffsets.length; j++) {
+      if (i + 1 < roadOffsets.length) linkRoadNodes(capIds[i][j], capIds[i + 1][j]);
+      if (j + 1 < roadOffsets.length) linkRoadNodes(capIds[i][j], capIds[i][j + 1]);
+    }
+  }
+  // 2. National Interstate Highways (exact asphalt segments!)
+  addRoadChain([[-720, 0], [-500, 0], [-215, 0], [-72, 0]]);
+  addRoadChain([[72, 0], [112, 0], [225, 0]]);
+  addRoadChain([[0, -600], [0, -560], [0, -245], [0, -72]]);
+  addRoadChain([[0, 72], [0, 166], [0, 225], [0, 510], [0, 540], [0, 560]]);
+  addRoadChain([[-520, -560], [-500, -560], [-430, -560], [-260, -560], [0, -560], [120, -560], [440, -560], [480, -560], [500, -560]]);
+  addRoadChain([[-520, 540], [-500, 540], [-280, 540], [0, 540], [85, 540], [280, 540]]);
+  addRoadChain([[-500, -560], [-500, -480], [-500, -220], [-500, 0], [-500, 240], [-500, 540]]);
+  addRoadChain([[480, -560], [480, -245], [480, -150]]);
+  addRoadChain([[0, -245], [280, -245], [480, -245]]);
+  addRoadChain([[-680, -480], [-500, -480]]);
+  addRoadChain([[-280, 540], [-280, 220]]);
+  addRoadChain([[-480, -220], [-215, 0]]);
+  addRoadChain([[-118, 108], [-72, 72]]);
+  addRoadChain([[36, 72], [58, 108]]);
+  addRoadChain([[0, 166], [-36, 166]]);
+  // 3. Satellite city 3x3 street grids linked onto nearest highway node
+  const baseNodeCount = roadNodes.length;
+  for (const c of CITY_DEFS) {
+    if (c.id === 'capital' || c.id === 'timberpeak' || c.id === 'nurburg') continue;
+    const offs = [-42, 0, 42];
+    const grid = offs.map((ox) => offs.map((oz) => addRoadNode(c.cx + ox, c.cz + oz)));
+    for (let i = 0; i < 3; i++) {
+      for (let j = 0; j < 3; j++) {
+        if (i + 1 < 3) linkRoadNodes(grid[i][j], grid[i + 1][j]);
+        if (j + 1 < 3) linkRoadNodes(grid[i][j], grid[i][j + 1]);
+      }
+    }
+    // Connect city center to nearest main highway intersection
+    let bestH = 0;
+    let bestD = Infinity;
+    for (let k = 0; k < baseNodeCount; k++) {
+      const dd = Math.hypot(roadNodes[k].x - c.cx, roadNodes[k].z - c.cz);
+      if (dd < bestD && dd > 1) { bestD = dd; bestH = k; }
+    }
+    if (bestD < 260) linkRoadNodes(grid[1][1], bestH);
+  }
+
+  function nearestRoadNodeIdx(x, z) {
+    let best = 0;
+    let bestD = Infinity;
+    for (let i = 0; i < roadNodes.length; i++) {
+      const d = Math.hypot(roadNodes[i].x - x, roadNodes[i].z - z);
+      if (d < bestD) { bestD = d; best = i; }
+    }
+    return best;
+  }
+
+  function nearestRoadPoint(x, z) {
+    const n = roadNodes[nearestRoadNodeIdx(x, z)];
+    return { x: n.x, z: n.z };
+  }
+
+  function findRoadRoute(x1, z1, x2, z2) {
+    const directD = Math.hypot(x2 - x1, z2 - z1);
+    if (directD < 24) return [{ x: x2, z: z2 }];
+    const s = nearestRoadNodeIdx(x1, z1);
+    const e = nearestRoadNodeIdx(x2, z2);
+    const n = roadNodes.length;
+    const dist = new Float32Array(n).fill(1e12);
+    const prev = new Int32Array(n).fill(-1);
+    const vis = new Uint8Array(n);
+    dist[s] = 0;
+    for (let step = 0; step < n; step++) {
+      let u = -1;
+      let bd = 1e12;
+      for (let i = 0; i < n; i++) {
+        if (!vis[i] && dist[i] < bd) { bd = dist[i]; u = i; }
+      }
+      if (u === -1 || u === e) break;
+      vis[u] = 1;
+      for (const edge of roadAdj[u]) {
+        const nd = bd + edge.w;
+        if (nd < dist[edge.to]) { dist[edge.to] = nd; prev[edge.to] = u; }
+      }
+    }
+    const pts = [];
+    if (dist[e] < 1e11) {
+      let cur = e;
+      while (cur !== -1) {
+        pts.push({ x: roadNodes[cur].x, z: roadNodes[cur].z });
+        cur = prev[cur];
+      }
+      pts.reverse();
+      // Drop first node if already right next to it
+      if (pts.length > 1 && Math.hypot(pts[0].x - x1, pts[0].z - z1) < 10) pts.shift();
+    }
+    pts.push({ x: x2, z: z2 });
+    return pts;
+  }
+
+  // Helper: road-only rectangular patrol loop strictly aligned with city asphalt roads (never cuts through plazas!)
+  function makeCityRoadLoop(cityId, cx, cz) {
+    if (cityId === 'capital') {
+      return [
+        { x: -34, z: -36 }, { x: 34, z: -36 }, { x: 36, z: -34 }, { x: 36, z: 34 },
+        { x: 34, z: 36 }, { x: -34, z: 36 }, { x: -36, z: 34 }, { x: -36, z: -34 },
+      ];
+    }
+    return [
+      { x: cx - 34, z: cz }, { x: cx, z: cz - 34 }, { x: cx + 34, z: cz }, { x: cx, z: cz + 34 },
+    ];
+  }
+
   // City-Scoped AI Police Patrol Cruisers (SLOWER than average cars ~185-202 KM/H so player can escape!)
   const patrolSeeds = [
-    { cityId: 'capital', x: 42, z: -28, heading: 0 },
-    { cityId: 'capital', x: -42, z: 30, heading: Math.PI / 2 },
-    { cityId: 'capital', x: 58, z: 86, heading: Math.PI },
-    { cityId: 'sports', x: -24, z: 185, heading: 0 },
-    { cityId: 'emerald', x: 205, z: -20, heading: Math.PI / 2 },
-    { cityId: 'nurburg', x: -215, z: -48, heading: 0 },
-    { cityId: 'silverlake', x: -20, z: 488, heading: 0 },
-    { cityId: 'ironforge', x: -480, z: -200, heading: Math.PI / 2 },
+    { cityId: 'capital', x: 36, z: -34, heading: 0, stX: 52, stZ: 92, wpOffset: 1 },
+    { cityId: 'capital', x: -36, z: 34, heading: Math.PI / 2, stX: 60, stZ: 92, wpOffset: 5 },
+    { cityId: 'capital', x: 36, z: 34, heading: Math.PI, stX: 46, stZ: 92, wpOffset: 3 },
+    { cityId: 'sports', x: -24, z: 185, heading: 0, stX: -24, stZ: 185, wpOffset: 0 },
+    { cityId: 'emerald', x: 205, z: -20, heading: Math.PI / 2, stX: 205, stZ: -20, wpOffset: 1 },
+    { cityId: 'nurburg', x: -215, z: -48, heading: 0, stX: -215, stZ: -48, wpOffset: 2 },
+    { cityId: 'silverlake', x: -20, z: 488, heading: 0, stX: -20, stZ: 488, wpOffset: 0 },
+    { cityId: 'ironforge', x: -480, z: -200, heading: Math.PI / 2, stX: -480, stZ: -200, wpOffset: 1 },
   ];
   const policePatrols = patrolSeeds.map((p, i) => {
     const cDef = CITY_DEFS.find((c) => c.id === p.cityId) || CITY_DEFS[0];
-    const car = createCar({ color: 0x0f172a, variant: 'police', name: `${cDef.name} Patrol #${i + 1}`, maxSpeed: 44 + (i % 3) * 2 });
+    const roadWps = makeCityRoadLoop(cDef.id, cDef.cx, cDef.cz);
+    const car = createCar({ color: 0x0f172a, variant: 'police', name: `${cDef.name} Patrol #${i + 1}`, maxSpeed: 54 + (i % 3) * 2 });
     const py = p.cityId === 'emerald' ? 0.78 : 0;
     car.group.position.set(p.x, py, p.z);
     car.group.rotation.y = p.heading;
@@ -1736,6 +2123,10 @@ export function createWorld(T, scene, tex, models, isSoftwareGl) {
       z: p.z,
       homeX: p.x,
       homeZ: p.z,
+      stationX: p.stX,
+      stationZ: p.stZ,
+      roadWps,
+      wpIdx: p.wpOffset % roadWps.length,
       vx: 0,
       vz: 0,
       cityId: cDef.id,
@@ -1745,44 +2136,124 @@ export function createWorld(T, scene, tex, models, isSoftwareGl) {
       heading: p.heading,
       speed: 0,
       hitCd: 0,
+      bumpTimer: 0,
       patrolIdx: i,
       sirenOn: false,
       shootCd: 0,
+      returning: false,
+      dismounted: false,
       disabled: false,
       respawnTimer: 0,
+      isPoliceUnit: true,
     };
   });
 
-  // 5-Star Police Armored Tank (Activates ONLY at 5 Stars!)
-  const policeTank = {
-    ...createTank(),
-    x: 56,
-    y: 0,
-    z: 112,
-    heading: Math.PI,
-    turretYaw: Math.PI,
-    speed: 0,
-    active: false,
-    shootCd: 2.2,
-    cityId: 'capital',
-  };
-  policeTank.group.position.set(policeTank.x, policeTank.y, policeTank.z);
-  policeTank.group.visible = false;
-  scene.add(policeTank.group);
+  // === POLICE PURSUIT MOTORCYCLES (Agile road officers with flashing beacons!) ===
+  const bikeSeeds = [
+    { cityId: 'capital', x: -2, z: -36, heading: Math.PI / 2, stX: 55, stZ: 96, wpOffset: 0 },
+    { cityId: 'capital', x: 36, z: 2, heading: 0, stX: 62, stZ: 96, wpOffset: 2 },
+    { cityId: 'sports', x: -20, z: 196, heading: 0, stX: -20, stZ: 185, wpOffset: 1 },
+    { cityId: 'emerald', x: 215, z: -8, heading: Math.PI / 2, stX: 205, stZ: -20, wpOffset: 2 },
+    { cityId: 'nurburg', x: -205, z: -36, heading: 0, stX: -215, stZ: -48, wpOffset: 0 },
+  ];
+  const policeBikes = bikeSeeds.map((bp, i) => {
+    const cDef = CITY_DEFS.find((c) => c.id === bp.cityId) || CITY_DEFS[0];
+    const roadWps = makeCityRoadLoop(cDef.id, cDef.cx, cDef.cz);
+    const bk = createPoliceBike();
+    const py = bp.cityId === 'emerald' ? 0.78 : 0;
+    bk.group.position.set(bp.x, py, bp.z);
+    bk.group.rotation.y = bp.heading;
+    scene.add(bk.group);
+    return {
+      ...bk,
+      x: bp.x,
+      y: py,
+      z: bp.z,
+      stationX: bp.stX,
+      stationZ: bp.stZ,
+      roadWps,
+      wpIdx: bp.wpOffset % roadWps.length,
+      vx: 0,
+      vz: 0,
+      cityId: cDef.id,
+      cityCx: cDef.cx,
+      cityCz: cDef.cz,
+      cityRadius: cDef.radius,
+      heading: bp.heading,
+      speed: 0,
+      maxSpeed: 42,
+      hitCd: 0,
+      shootCd: 0,
+      returning: false,
+      isPoliceUnit: true,
+      isPoliceBike: true,
+    };
+  });
 
-  // 5-Star Police Pursuit Helicopter
-  const policeHeli = {
-    ...createHelicopter({ color: 0x0f172a, stripe: 0x38bdf8 }),
-    x: 52,
-    y: 34,
-    z: 108,
-    heading: Math.PI,
-    active: false,
-    orbitAng: 0,
-  };
-  policeHeli.group.position.set(policeHeli.x, policeHeli.y, policeHeli.z);
-  policeHeli.group.visible = false;
-  scene.add(policeHeli.group);
+  // 5-Star Police Armored Tanks (2 Heavy Tanks dispatching from & returning smoothly to Police HQ!)
+  const policeTanks = [0, 1].map((idx) => {
+    const t = {
+      ...createTank(),
+      x: 56 + idx * 14,
+      y: 0,
+      z: 96,
+      stationX: 56 + idx * 14,
+      stationZ: 96,
+      heading: Math.PI,
+      turretYaw: Math.PI,
+      speed: 0,
+      active: false,
+      returning: false,
+      shootCd: 2.2 + idx * 1.4,
+      cityId: 'capital',
+      halfW: 1.9,
+      halfL: 3.1,
+    };
+    t.group.position.set(t.x, t.y, t.z);
+    t.group.visible = false;
+    scene.add(t.group);
+    return t;
+  });
+  const policeTank = policeTanks[0];
+
+  // 5-Star Police Pursuit Helicopters (3 Choppers orbiting & tracking!)
+  const policeHelis = [0, 1, 2].map((idx) => {
+    const h = {
+      ...createHelicopter({ color: 0x0f172a, stripe: idx === 1 ? 0xef4444 : 0x38bdf8 }),
+      x: 52 + idx * 16,
+      y: 34 + idx * 5,
+      z: 108,
+      heading: Math.PI,
+      active: false,
+      downTimer: 0,
+      orbitAng: idx * ((Math.PI * 2) / 3),
+      orbitR: 18 + idx * 6,
+      altOffset: 24 + idx * 6,
+      missileCd: 3.6 + idx * 1.5,
+    };
+    h.group.position.set(h.x, h.y, h.z);
+    h.group.visible = false;
+    scene.add(h.group);
+    return h;
+  });
+  const policeHeli = policeHelis[0];
+
+  const airHelis = [0, 1].map((idx) => {
+    const ah = {
+      ...createHelicopter({ color: 0x0f172a, stripe: idx === 0 ? 0xef4444 : 0x38bdf8 }),
+      x: 52 + idx * 14,
+      y: 42,
+      z: 108,
+      heading: Math.PI,
+      active: false,
+      missileCd: 3.4 + idx * 1.9,
+      offsetAng: idx === 0 ? 0.45 : -0.45,
+    };
+    ah.group.position.set(ah.x, ah.y, ah.z);
+    ah.group.visible = false;
+    scene.add(ah.group);
+    return ah;
+  });
 
   // Player-Flyable Helicopters (Landable on any Flat Building Rooftop!)
   const flyableHelis = [];
@@ -2574,6 +3045,22 @@ export function createWorld(T, scene, tex, models, isSoftwareGl) {
         hw: 1.32, hl: 2.6,
       });
     }
+    for (const pb of policeBikes) {
+      _activeVehicles.push({
+        x: pb.x, z: pb.z, heading: pb.heading || 0,
+        vx: Math.sin(pb.heading) * pb.speed, vz: Math.cos(pb.heading) * pb.speed,
+        speed: Math.abs(pb.speed),
+        hw: 0.72, hl: 1.35,
+      });
+    }
+    if (policeTank && (policeTank.active || policeTank.returning)) {
+      _activeVehicles.push({
+        x: policeTank.x, z: policeTank.z, heading: policeTank.heading || 0,
+        vx: Math.sin(policeTank.heading) * policeTank.speed, vz: Math.cos(policeTank.heading) * policeTank.speed,
+        speed: Math.abs(policeTank.speed),
+        hw: 2.0, hl: 3.2,
+      });
+    }
     if (noltTaxi && noltTaxi.active) {
       _activeVehicles.push({
         x: noltTaxi.x, z: noltTaxi.z, heading: noltTaxi.heading || 0,
@@ -2842,9 +3329,20 @@ export function createWorld(T, scene, tex, models, isSoftwareGl) {
     flyablePlanes,
     flyableHelis,
     policePatrols,
+    policeBikes,
     policeOfficers,
+    dismountedCops,
     policeHeli,
+    policeHelis,
+    airHelis,
     policeTank,
+    policeTanks,
+    roadblocks,
+    spilledLogs,
+    logisticsTrucks,
+    wildlife,
+    zoo,
+    mafiaDealers,
     policeStation,
     cityPoliceStations,
     parkZones,
@@ -2865,6 +3363,8 @@ export function createWorld(T, scene, tex, models, isSoftwareGl) {
     getRoofHeightAt,
     getDistrictName,
     getCityAt,
+    nearestRoadPoint,
+    findRoadRoute,
     getCollidersNear,
     updateCulling,
     updateFootballMatch,

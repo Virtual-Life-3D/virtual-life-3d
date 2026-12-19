@@ -90,22 +90,22 @@ export class SoundEngine {
     const osc2Gain = ctx.createGain();
     const subGain = ctx.createGain();
 
-    this.engineOsc1.type = 'triangle';
-    this.engineOsc2.type = 'sine';
+    this.engineOsc1.type = 'sawtooth';
+    this.engineOsc2.type = 'triangle';
     this.engineSub.type = 'sine';
-    this.engineOsc1.frequency.value = 46;
-    this.engineOsc2.frequency.value = 92;
-    this.engineSub.frequency.value = 23;
+    this.engineOsc1.frequency.value = 52;
+    this.engineOsc2.frequency.value = 104;
+    this.engineSub.frequency.value = 26;
 
-    osc2Gain.gain.value = 0.42;
-    subGain.gain.value = 0.85;
+    osc2Gain.gain.value = 0.58;
+    subGain.gain.value = 0.95;
 
     this.engineShaper.curve = this._makeWarmCurve();
     this.engineShaper.oversample = '2x';
 
     this.engineFilter.type = 'lowpass';
-    this.engineFilter.frequency.value = 210;
-    this.engineFilter.Q.value = 0.85;
+    this.engineFilter.frequency.value = 420;
+    this.engineFilter.Q.value = 1.65;
     this.engineGain.gain.value = 0;
 
     this.engineOsc1.connect(this.engineShaper);
@@ -226,29 +226,35 @@ export class SoundEngine {
   updatePoliceAudio(sirenActive, sirenProximity, heliActive, elapsed) {
     if (!this.started || !this.ctx || !this.sirenGain) return;
     const t = this.ctx.currentTime;
-    if (this.muted || !sirenActive) {
-      this.sirenGain.gain.setTargetAtTime(0, t, 0.12);
+    // Calm duty-cycle: soft melodic Hi-Lo siren plays ~3.4s then rests silently for ~5.6s!
+    const cycle = elapsed % 9.0;
+    const inBurst = cycle < 3.4;
+    if (this.muted || !sirenActive || !inBurst) {
+      this.sirenGain.gain.setTargetAtTime(0, t, 0.25);
     } else {
-      // Melodic soft Hi-Lo siren (alternates smoothly between warm D5/G4 intervals, very low volume!)
-      const phase = (elapsed * 1.15) % 2;
+      const fadeEnv = cycle < 0.35 ? cycle / 0.35 : (cycle > 2.9 ? Math.max(0, (3.4 - cycle) / 0.5) : 1);
+      const phase = (elapsed * 1.05) % 2;
       const isHi = phase < 1;
-      const hiFreq = 523.25; // C5 warm
-      const loFreq = 392.00; // G4 warm
-      const wobble = Math.sin(elapsed * 2.4) * 6;
-      const targetFreq = (isHi ? hiFreq : loFreq) + wobble;
-      this.sirenOsc.frequency.setTargetAtTime(targetFreq, t, 0.065);
-      if (this.sirenHarm) this.sirenHarm.frequency.setTargetAtTime(targetFreq * 0.5, t, 0.065);
-      const gentleVol = 0.0055 + Math.max(0, Math.min(1, sirenProximity)) * 0.011;
-      this.sirenGain.gain.setTargetAtTime(gentleVol, t, 0.14);
+      const targetFreq = (isHi ? 500 : 385) + Math.sin(elapsed * 2.0) * 4;
+      this.sirenOsc.frequency.setTargetAtTime(targetFreq, t, 0.08);
+      if (this.sirenHarm) this.sirenHarm.frequency.setTargetAtTime(targetFreq * 0.5, t, 0.08);
+      const gentleVol = (0.0045 + Math.max(0, Math.min(1, sirenProximity)) * 0.008) * fadeEnv;
+      this.sirenGain.gain.setTargetAtTime(gentleVol, t, 0.16);
     }
 
     if (this.muted || !heliActive) {
-      this.heliGain.gain.setTargetAtTime(0, t, 0.12);
+      this.heliGain.gain.setTargetAtTime(0, t, 0.18);
     } else {
-      const chop = 0.008 + Math.abs(Math.sin(elapsed * 14)) * 0.011;
-      this.heliOsc.frequency.setTargetAtTime(22 + Math.sin(elapsed * 2.2) * 1.5, t, 0.06);
-      this.heliGain.gain.setTargetAtTime(chop, t, 0.05);
+      const chop = 0.0055 + Math.abs(Math.sin(elapsed * 12)) * 0.008;
+      this.heliOsc.frequency.setTargetAtTime(21 + Math.sin(elapsed * 2.0) * 1.5, t, 0.08);
+      this.heliGain.gain.setTargetAtTime(chop, t, 0.06);
     }
+  }
+
+  playMissileLaunch() {
+    if (this.muted || !this.started || !this.ctx) return;
+    this._noiseHit(0.28, 950, 0.045);
+    this._tone(210, 0.24, 'triangle', 0.032, 95);
   }
 
   _speakDj(line) {
@@ -422,13 +428,13 @@ export class SoundEngine {
 
     const sr = Math.max(0, Math.min(1.15, speedRatio));
     const isF1 = variant === 'f1';
-    const isSuper = variant === 'koenigsegg' || variant === 'mclaren' || variant === 'hyper' || variant === 'cyber';
-    const isTruck = variant === 'monster' || variant === 'g6x6' || variant === 'jeep' || variant === 'raptor';
-    const isBus = variant === 'bus';
+    const isSuper = variant === 'lamborghini' || variant === 'koenigsegg' || variant === 'mclaren' || variant === 'hyper' || variant === 'cyber';
+    const isHeavyTruck = variant === 'truck_fuel' || variant === 'truck_log' || variant === 'bus';
+    const isTruck = variant === 'monster' || variant === 'g6x6' || variant === 'jeep' || variant === 'raptor' || variant === 'suv';
     const isKart = variant === 'kart';
 
     // Real 6-speed manual transmission RPM + gear ratios!
-    const gearMax = [0.19, 0.35, 0.53, 0.71, 0.87, 1.12];
+    const gearMax = [0.18, 0.34, 0.52, 0.70, 0.86, 1.12];
     const prevGear = this.currentGear;
     if (this.currentGear < 6 && sr > gearMax[this.currentGear - 1]) {
       this.currentGear += 1;
@@ -440,44 +446,46 @@ export class SoundEngine {
     }
     if (this.shiftCutTimer > 0) this.shiftCutTimer = Math.max(0, this.shiftCutTimer - 0.016);
 
-    const low = this.currentGear === 1 ? 0 : gearMax[this.currentGear - 2] * 0.74;
+    const low = this.currentGear === 1 ? 0 : gearMax[this.currentGear - 2] * 0.72;
     const high = gearMax[this.currentGear - 1];
     const rawRpm = Math.max(0.18, Math.min(1.0, 0.2 + ((sr - low) / Math.max(0.08, high - low)) * 0.8));
-    this.smoothRpm += (rawRpm - this.smoothRpm) * (prevGear !== this.currentGear ? 0.55 : 0.22);
+    this.smoothRpm += (rawRpm - this.smoothRpm) * (prevGear !== this.currentGear ? 0.58 : 0.22);
 
-    // Warm, non-fatiguing per-vehicle class acoustics (zero high-speed ringing whine)
-    let idleHz = 34;
-    let maxHz = 86;
+    // Audible, thrilling per-class engine acoustics (loud enough to feel alive!)
+    let idleHz = 44;
+    let maxHz = 118;
     let ratio2 = 1.5;
-    let filtMin = 135;
-    let filtSpan = 225;
-    let vol = 0.036;
+    let filtMin = 240;
+    let filtSpan = 520;
+    let vol = 0.085;
 
     if (isF1) {
-      idleHz = 50; maxHz = 122; ratio2 = 1.5; filtMin = 180; filtSpan = 290; vol = 0.038;
+      idleHz = 78; maxHz = 235; ratio2 = 1.5; filtMin = 420; filtSpan = 1050; vol = 0.115;
     } else if (isSuper) {
-      idleHz = 40; maxHz = 104; ratio2 = 1.5; filtMin = 160; filtSpan = 260; vol = 0.04;
+      // Exotic V10/V12 supercar roar (Lamborghini, Koenigsegg, McLaren)
+      idleHz = 56; maxHz = 168; ratio2 = 1.25; filtMin = 320; filtSpan = 920; vol = 0.125;
+    } else if (isHeavyTruck) {
+      // Deep turbo-diesel rumble
+      idleHz = 26; maxHz = 62; ratio2 = 1.33; filtMin = 140; filtSpan = 240; vol = 0.118;
     } else if (isTruck) {
-      idleHz = 26; maxHz = 66; ratio2 = 1.33; filtMin = 110; filtSpan = 175; vol = 0.044;
-    } else if (isBus) {
-      idleHz = 24; maxHz = 58; ratio2 = 1.5; filtMin = 100; filtSpan = 150; vol = 0.04;
+      // Throaty V8 4x4 / Monster Truck growl
+      idleHz = 34; maxHz = 88; ratio2 = 1.33; filtMin = 190; filtSpan = 380; vol = 0.12;
     } else if (isKart) {
-      idleHz = 44; maxHz = 102; ratio2 = 1.5; filtMin = 165; filtSpan = 220; vol = 0.034;
+      idleHz = 54; maxHz = 132; ratio2 = 1.5; filtMin = 280; filtSpan = 420; vol = 0.08;
     }
 
     const baseFreq = idleHz + this.smoothRpm * (maxHz - idleHz);
-    const shiftDip = this.shiftCutTimer > 0 ? 0.5 : 1.0;
-    // Gentle soft-rolloff at top speed so sustained 250-300 KM/H stays pleasant
-    const topSoften = sr > 0.78 ? 1 - (sr - 0.78) * 0.52 : 1;
+    const shiftDip = this.shiftCutTimer > 0 ? 0.45 : 1.0;
+    const topSoften = sr > 0.85 ? 1 - (sr - 0.85) * 0.25 : 1;
 
-    this.engineOsc1.frequency.setTargetAtTime(baseFreq, t, 0.05);
-    this.engineOsc2.frequency.setTargetAtTime(baseFreq * ratio2, t, 0.05);
-    this.engineSub.frequency.setTargetAtTime(Math.max(20, baseFreq * 0.5), t, 0.05);
-    this.engineFilter.frequency.setTargetAtTime(filtMin + this.smoothRpm * filtSpan, t, 0.06);
-    this.engineGain.gain.setTargetAtTime((vol + this.smoothRpm * 0.022) * shiftDip * topSoften, t, 0.06);
+    this.engineOsc1.frequency.setTargetAtTime(baseFreq, t, 0.045);
+    this.engineOsc2.frequency.setTargetAtTime(baseFreq * ratio2, t, 0.045);
+    this.engineSub.frequency.setTargetAtTime(Math.max(22, baseFreq * 0.5), t, 0.045);
+    this.engineFilter.frequency.setTargetAtTime(filtMin + this.smoothRpm * filtSpan, t, 0.055);
+    this.engineGain.gain.setTargetAtTime((vol + this.smoothRpm * 0.068) * shiftDip * topSoften, t, 0.055);
 
-    const screechLevel = drifting && sr > 0.22 ? Math.min(0.016, sr * 0.02) : 0;
-    this.screechGain.gain.setTargetAtTime(screechLevel, t, 0.06);
+    const screechLevel = drifting && sr > 0.14 ? Math.min(0.055, sr * 0.065) : 0;
+    this.screechGain.gain.setTargetAtTime(screechLevel, t, 0.05);
   }
 
   updateFootstep(moving, dt, sprinting = false) {
@@ -523,9 +531,42 @@ export class SoundEngine {
       this._tone(190, 0.09, 'triangle', 0.06, 75);
       return;
     }
+    if (kind === 'deagle') {
+      this._tone(155, 0.22, 'sawtooth', 0.16, 40);
+      this._noiseHit(0.24, 1400, 0.18);
+      return;
+    }
+    if (kind === 'm4') {
+      this._tone(270, 0.09, 'sawtooth', 0.11, 70);
+      this._noiseHit(0.095, 2200, 0.12);
+      return;
+    }
+    if (kind === 'rpg7' || kind === 'homing') {
+      this._tone(130, 0.42, 'sawtooth', 0.12, 48);
+      this._noiseHit(0.45, kind === 'homing' ? 1200 : 750, 0.14);
+      return;
+    }
     const pitch = kind === 'smg' ? 320 : 240;
-    this._tone(pitch, 0.09, 'sawtooth', 0.075, 58);
-    this._noiseHit(kind === 'smg' ? 0.08 : 0.12, kind === 'smg' ? 2400 : 1800, 0.085);
+    this._tone(pitch, 0.09, 'sawtooth', 0.085, 58);
+    this._noiseHit(kind === 'smg' ? 0.08 : 0.12, kind === 'smg' ? 2400 : 1800, 0.095);
+  }
+
+  playExplosion() {
+    if (this.muted || !this.started || !this.ctx) return;
+    this._tone(88, 0.65, 'sawtooth', 0.22, 22);
+    this._tone(140, 0.45, 'triangle', 0.16, 30);
+    this._noiseHit(0.75, 420, 0.24);
+  }
+
+  playLockTone() {
+    if (this.muted || !this.started || !this.ctx) return;
+    this._tone(1180, 0.06, 'sine', 0.055, 1180);
+  }
+
+  playLogCrash() {
+    if (this.muted || !this.started || !this.ctx) return;
+    this._tone(95, 0.25, 'triangle', 0.12, 42);
+    this._noiseHit(0.32, 620, 0.12);
   }
 
   playGavel() {

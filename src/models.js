@@ -584,6 +584,10 @@ export function createModelBuilders(T, tex, isSoftwareGl = false) {
     const isBus = variant === 'bus';
     const isMcLaren = variant === 'mclaren' || variant === 'hyper';
     const isKoenig = variant === 'koenigsegg' || variant === 'cyber';
+    const isLambo = variant === 'lamborghini';
+    const isFuelTruck = variant === 'truck_fuel';
+    const isLogTruck = variant === 'truck_log';
+    const isHeavySemi = isFuelTruck || isLogTruck;
     const isMonster = variant === 'monster';
     const isG6x6 = variant === 'g6x6';
     const isJeep = variant === 'jeep';
@@ -592,15 +596,15 @@ export function createModelBuilders(T, tex, isSoftwareGl = false) {
     const isPolice = variant === 'police';
     const isNolt = variant === 'nolt';
 
-    const baseRoughness = isMonster || isJeep ? 0.36 : 0.14;
+    const baseRoughness = isMonster || isJeep || isLogTruck ? 0.36 : 0.14;
     const paint = (!isSoftwareGl && T.MeshPhysicalMaterial)
       ? new T.MeshPhysicalMaterial({
           color,
           roughness: baseRoughness,
-          metalness: isMcLaren || isKoenig || isF1 ? 0.72 : 0.52,
-          clearcoat: isMonster ? 0.35 : 0.98,
+          metalness: isMcLaren || isKoenig || isLambo || isF1 ? 0.76 : 0.52,
+          clearcoat: isMonster || isLogTruck ? 0.35 : 0.98,
           clearcoatRoughness: 0.08,
-          envMapIntensity: 1.35,
+          envMapIntensity: 1.38,
         })
       : new T.MeshStandardMaterial({
           color,
@@ -645,10 +649,10 @@ export function createModelBuilders(T, tex, isSoftwareGl = false) {
       roughness: 0.2,
     });
 
-    const is6x6 = isG6x6;
-    const bodyW = isKart ? 1.24 : isBus ? 2.52 : isMonster ? 2.32 : isG6x6 ? 2.28 : isF1 ? 1.52 : isSUV ? 2.18 : isJeep ? 2.04 : 2.02;
-    const bodyL = isKart ? 2.25 : isBus ? 8.2 : isG6x6 ? 5.6 : isF1 ? 4.85 : isMonster ? 4.75 : isKoenig ? 4.68 : isMcLaren ? 4.56 : 4.38;
-    const rideY = isKart ? 0.26 : isBus ? 1.48 : isMonster ? 1.28 : isG6x6 ? 0.78 : isJeep ? 0.72 : isSUV ? 0.66 : isF1 ? 0.34 : 0.48;
+    const is6x6 = isG6x6 || isHeavySemi;
+    const bodyW = isKart ? 1.24 : isBus ? 2.52 : isHeavySemi ? 2.62 : isMonster ? 2.78 : isG6x6 ? 2.28 : isLambo ? 2.18 : isF1 ? 1.52 : isSUV ? 2.18 : isJeep ? 2.04 : 2.02;
+    const bodyL = isKart ? 2.25 : isBus ? 8.2 : isHeavySemi ? 8.8 : isG6x6 ? 5.6 : isMonster ? 5.5 : isLambo ? 4.72 : isF1 ? 4.85 : isKoenig ? 4.68 : isMcLaren ? 4.56 : 4.38;
+    const rideY = isKart ? 0.26 : isBus ? 1.48 : isHeavySemi ? 1.32 : isMonster ? 1.72 : isG6x6 ? 0.78 : isJeep ? 0.72 : isSUV ? 0.66 : isF1 ? 0.34 : isLambo ? 0.42 : 0.48;
 
     addContactShadow(g, bodyW + 1.2, bodyL + 1.1, 0.025);
 
@@ -728,16 +732,78 @@ export function createModelBuilders(T, tex, isSoftwareGl = false) {
         addCapsule(chassisGroup, 0.16, 0.85, 5, 8, carbon, -bodyW * 0.52, 0.86, wz, false).rotation.x = Math.PI / 2;
         addCapsule(chassisGroup, 0.16, 0.85, 5, 8, carbon, bodyW * 0.52, 0.86, wz, false).rotation.x = Math.PI / 2;
       }
+    } else if (isLambo) {
+      // Sharp wedge Lamborghini hypercar with dramatic nose, side vents & rear wing!
+      addExtrudedProfile('lambo_wedge_v1', [
+        [-2.34, 0.24], [-2.28, 0.64], [-1.72, 0.86], [-0.95, 1.09], [-0.15, 1.12],
+        [0.45, 1.05], [1.22, 0.66], [2.18, 0.42], [2.36, 0.25], [2.22, 0.18], [-2.24, 0.18],
+      ], bodyW - 0.14, 0.08, paint, chassisGroup, 0, 0, 0, true, dList);
+      addExtrudedProfile('lambo_glass_v1', [
+        [-1.08, 0.82], [-0.68, 1.13], [-0.08, 1.14], [0.42, 1.06], [1.14, 0.68], [-0.95, 0.74],
+      ], bodyW - 0.32, 0.05, glass, chassisGroup, 0, 0, 0, false, dList);
+      // Angular side intakes & front splitter
+      addBox(chassisGroup, bodyW + 0.18, 0.07, 0.42, carbon, 0, 0.19, bodyL / 2 + 0.12, false);
+      addBox(chassisGroup, 0.28, 0.36, 0.92, carbon, -bodyW * 0.48, 0.56, -0.45, false);
+      addBox(chassisGroup, 0.28, 0.36, 0.92, carbon, bodyW * 0.48, 0.56, -0.45, false);
+      // Twin-pillar supercar wing
+      addBox(chassisGroup, 0.09, 0.42, 0.2, carbon, -0.58, 0.92, -bodyL / 2 + 0.28, false);
+      addBox(chassisGroup, 0.09, 0.42, 0.2, carbon, 0.58, 0.92, -bodyL / 2 + 0.28, false);
+      addBox(chassisGroup, bodyW + 0.14, 0.08, 0.38, carbon, 0, 1.14, -bodyL / 2 + 0.25, false);
+      // Signature Y-style glowing DRL strips
+      const lamboDrl = stdMat(0xfef08a, 0.2, 0.1, null, { emissive: 0xfacc15, emissiveIntensity: 1.4 });
+      addBox(chassisGroup, 0.46, 0.05, 0.1, lamboDrl, -bodyW * 0.32, 0.46, bodyL / 2 - 0.02, false);
+      addBox(chassisGroup, 0.46, 0.05, 0.1, lamboDrl, bodyW * 0.32, 0.46, bodyL / 2 - 0.02, false);
+    } else if (isFuelTruck) {
+      // Heavy 6-wheel Logistics Fuel Tanker Truck (Explodes 5s after severe wreck/tip!)
+      addBox(chassisGroup, bodyW - 0.15, 2.35, 2.55, paint, 0, 1.9, 2.75, true);
+      addBox(chassisGroup, bodyW - 0.22, 0.95, 0.16, glass, 0, 2.32, 4.02, false);
+      addBox(chassisGroup, bodyW * 0.96, 0.42, 0.38, chrome, 0, 0.78, 4.18, false);
+      addBox(chassisGroup, 1.95, 0.38, 8.2, carbon, 0, 0.85, -0.1, false);
+      const tankMat = stdMat(0xe2e8f0, 0.22, 0.86);
+      const tank = addCyl(chassisGroup, 1.08, 1.08, 5.5, 16, tankMat, 0, 2.08, -1.45, true);
+      tank.rotation.x = Math.PI / 2;
+      if (dList) dList.push(tank);
+      const hazRed = stdMat(0xdc2626, 0.35, 0.2, null, { emissive: 0x991b1b, emissiveIntensity: 0.4 });
+      const hazYel = stdMat(0xf59e0b, 0.35, 0.2, null, { emissive: 0xd97706, emissiveIntensity: 0.45 });
+      for (const bz of [-3.2, -1.45, 0.3]) {
+        addCyl(chassisGroup, 1.11, 1.11, 0.28, 16, hazRed, 0, 2.08, bz, false).rotation.x = Math.PI / 2;
+      }
+      addCyl(chassisGroup, 1.11, 1.11, 0.34, 16, hazYel, 0, 2.08, -1.45, false).rotation.x = Math.PI / 2;
+    } else if (isLogTruck) {
+      // Heavy 6-wheel Forestry Log Hauler Truck (Spills long logs across road on crash!)
+      addBox(chassisGroup, bodyW - 0.15, 2.35, 2.55, paint, 0, 1.9, 2.75, true);
+      addBox(chassisGroup, bodyW - 0.22, 0.95, 0.16, glass, 0, 2.32, 4.02, false);
+      addBox(chassisGroup, bodyW * 0.96, 0.42, 0.38, chrome, 0, 0.78, 4.18, false);
+      addBox(chassisGroup, 2.28, 0.36, 8.2, carbon, 0, 0.86, -0.1, false);
+      const barkMat = stdMat(0x6d4528, 0.9, 0.04);
+      for (const sz of [-3.8, -1.4, 0.8]) {
+        addBox(chassisGroup, 0.14, 1.65, 0.14, chrome, -1.16, 1.72, sz, false);
+        addBox(chassisGroup, 0.14, 1.65, 0.14, chrome, 1.16, 1.72, sz, false);
+      }
+      // 6 stacked wooden logs carried on flatbed
+      const logOffsets = [[-0.65, 1.38], [0, 1.38], [0.65, 1.38], [-0.34, 1.96], [0.34, 1.96], [0, 2.48]];
+      for (const [lx, ly] of logOffsets) {
+        const lg = addCyl(chassisGroup, 0.31, 0.34, 5.7, 10, barkMat, lx, ly, -1.4, true);
+        lg.rotation.x = Math.PI / 2;
+      }
     } else if (isMonster) {
-      addExtrudedProfile('monster_cab_v2', [
-        [-2.32, 0.92], [-2.28, 1.62], [-0.82, 1.66], [-0.46, 2.34], [0.68, 2.36],
-        [1.14, 1.68], [2.14, 1.52], [2.36, 1.24], [2.34, 0.96], [2.18, 0.88], [-2.18, 0.88],
-      ], bodyW - 0.16, 0.1, paint, chassisGroup, 0, 0, 0, true, dList);
-      addBox(chassisGroup, bodyW - 0.06, 0.52, 1.52, glass, 0, 1.98, 0.16, false);
-      addBox(chassisGroup, 1.42, 0.4, 3.55, carbon, 0, 0.72, 0, false);
-      addCyl(chassisGroup, 0.085, 0.085, 1.4, 10, chrome, -0.82, 1.85, -0.95, false);
-      addCyl(chassisGroup, 0.085, 0.085, 1.4, 10, chrome, 0.82, 1.85, -0.95, false);
-      addBox(chassisGroup, bodyW * 0.8, 0.28, 0.18, chrome, 0, 1.15, bodyL / 2 + 0.14, false);
+      // BIGGER, taller lifted Monster Truck with dual coil shocks & massive frame!
+      addExtrudedProfile('monster_cab_big', [
+        [-2.68, 1.28], [-2.62, 2.08], [-0.95, 2.14], [-0.52, 2.92], [0.78, 2.95],
+        [1.28, 2.14], [2.46, 1.96], [2.72, 1.62], [2.68, 1.3], [2.52, 1.2], [-2.52, 1.2],
+      ], bodyW - 0.18, 0.1, paint, chassisGroup, 0, 0, 0, true, dList);
+      addBox(chassisGroup, bodyW - 0.08, 0.62, 1.75, glass, 0, 2.52, 0.18, false);
+      addBox(chassisGroup, 1.68, 0.48, 4.15, carbon, 0, 1.04, 0, false);
+      addCyl(chassisGroup, 0.1, 0.1, 1.75, 10, chrome, -0.96, 2.38, -1.1, false);
+      addCyl(chassisGroup, 0.1, 0.1, 1.75, 10, chrome, 0.96, 2.38, -1.1, false);
+      addBox(chassisGroup, bodyW * 0.85, 0.34, 0.22, chrome, 0, 1.52, bodyL / 2 + 0.16, false);
+      // Tall yellow/red shock struts connecting chassis to axles
+      const shockMat = stdMat(0xfacc15, 0.3, 0.6);
+      for (const sx of [-1.05, 1.05]) {
+        for (const sz of [1.75, -1.75]) {
+          addCyl(chassisGroup, 0.09, 0.09, 0.95, 8, shockMat, sx, 0.92, sz, false);
+        }
+      }
     } else if (isJeep) {
       addExtrudedProfile('jeep_hull_v2', [
         [-2.08, 0.46], [-2.06, 1.1], [1.05, 1.12], [1.96, 1.02], [2.12, 0.78], [2.12, 0.52], [2.0, 0.44], [-2.0, 0.44],
@@ -888,18 +954,27 @@ export function createModelBuilders(T, tex, isSoftwareGl = false) {
     const wheels = [];
     const frontSteers = [];
     const wheelMounts = [];
-    const wheelR = isKart ? 0.22 : isBus ? 0.46 : isMonster ? 0.86 : isG6x6 ? 0.48 : isJeep ? 0.45 : isSUV ? 0.42 : isF1 ? 0.36 : 0.35;
-    const wheelW = isKart ? 0.22 : isBus ? 0.32 : isMonster ? 0.56 : isF1 ? 0.42 : isG6x6 || isJeep ? 0.34 : 0.27;
-    const trackX = isKart ? 0.66 : isBus ? 1.26 : isF1 ? 1.12 : bodyW / 2 + (isMonster ? 0.2 : 0.04);
+    const wheelR = isKart ? 0.22 : isBus ? 0.46 : isHeavySemi ? 0.56 : isMonster ? 1.24 : isG6x6 ? 0.48 : isJeep ? 0.45 : isSUV ? 0.42 : isF1 ? 0.36 : 0.35;
+    const wheelW = isKart ? 0.22 : isBus ? 0.32 : isHeavySemi ? 0.38 : isMonster ? 0.72 : isF1 ? 0.42 : isG6x6 || isJeep ? 0.34 : 0.27;
+    const trackX = isKart ? 0.66 : isBus ? 1.26 : isHeavySemi ? 1.32 : isF1 ? 1.12 : bodyW / 2 + (isMonster ? 0.28 : 0.04);
     const wPos = is6x6
-      ? [
-          [-trackX, wheelR, 1.85, true],
-          [trackX, wheelR, 1.85, true],
-          [-trackX, wheelR, -0.55, false],
-          [trackX, wheelR, -0.55, false],
-          [-trackX, wheelR, -2.05, false],
-          [trackX, wheelR, -2.05, false],
-        ]
+      ? (isHeavySemi
+          ? [
+              [-trackX, wheelR, 3.1, true],
+              [trackX, wheelR, 3.1, true],
+              [-trackX, wheelR, -1.6, false],
+              [trackX, wheelR, -1.6, false],
+              [-trackX, wheelR, -3.25, false],
+              [trackX, wheelR, -3.25, false],
+            ]
+          : [
+              [-trackX, wheelR, 1.85, true],
+              [trackX, wheelR, 1.85, true],
+              [-trackX, wheelR, -0.55, false],
+              [trackX, wheelR, -0.55, false],
+              [-trackX, wheelR, -2.05, false],
+              [trackX, wheelR, -2.05, false],
+            ])
       : [
           [-trackX, wheelR, isKart ? 0.72 : isBus ? 2.55 : isF1 ? 1.65 : bodyL * 0.32, true],
           [trackX, wheelR, isKart ? 0.72 : isBus ? 2.55 : isF1 ? 1.65 : bodyL * 0.32, true],
@@ -1088,7 +1163,7 @@ export function createModelBuilders(T, tex, isSoftwareGl = false) {
     car.doorOpen = 0;
     if (car.driverDoorPivot) car.driverDoorPivot.rotation.y = 0;
     car.wrecked = false;
-    car.health = 100;
+    car.health = car.maxHealth || 100;
   }
 
   // 2B. Sleek Tubular City Road Bicycle
@@ -1131,6 +1206,66 @@ export function createModelBuilders(T, tex, isSoftwareGl = false) {
     addCyl(g, 0.06, 0.06, 0.08, 8, chrome, 0, 0.38, -0.1, false).rotation.z = Math.PI / 2;
 
     return { group: g, wheels, name, maxSpeed: 12.5, seatHeight: 0.72 };
+  }
+
+  // 2B-2. Police Pursuit Motorcycle (Navy/White fairing + Red/Blue beacons + Uniformed Rider!)
+  function createPoliceBike() {
+    const g = new T.Group();
+    const mNavy = stdMat(0x0f172a, 0.24, 0.45);
+    const mWhite = stdMat(0xf8fafc, 0.22, 0.35);
+    const mTire = stdMat(0x16191e, 0.9, 0.06);
+    const mChrome = stdMat(0xe2e8f0, 0.18, 0.9);
+    const mGlass = new T.MeshStandardMaterial({ color: 0x0ea5e9, roughness: 0.1, metalness: 0.85, transparent: true, opacity: 0.75 });
+    const barL = new T.MeshStandardMaterial({ color: 0xef4444, emissive: 0xef4444, emissiveIntensity: 0.2, roughness: 0.15 });
+    const barR = new T.MeshStandardMaterial({ color: 0x3b82f6, emissive: 0x3b82f6, emissiveIntensity: 0.2, roughness: 0.15 });
+
+    addContactShadow(g, 0.95, 2.35, 0.02);
+
+    const wheels = [];
+    const tireGeo = getGeo('pbike_tire', () => {
+      const wg = new T.TorusGeometry(0.36, 0.085, 8, 18);
+      wg.rotateY(Math.PI / 2);
+      return wg;
+    });
+    for (const wz of [0.78, -0.78]) {
+      const wg = new T.Group();
+      wg.position.set(0, 0.44, wz);
+      wg.add(new T.Mesh(tireGeo, mTire));
+      addCyl(wg, 0.24, 0.24, 0.1, 10, mChrome, 0, 0, 0, false).rotation.z = Math.PI / 2;
+      g.add(wg);
+      wheels.push(wg);
+    }
+
+    // Sculpted cruiser motorcycle body + fairing + saddlebags + windshield
+    addCapsule(g, 0.22, 0.95, 6, 10, mWhite, 0, 0.66, 0.05, true).rotation.x = Math.PI / 2;
+    addBox(g, 0.46, 0.42, 0.52, mNavy, 0, 0.84, 0.52, true);
+    addBox(g, 0.44, 0.34, 0.08, mGlass, 0, 1.18, 0.62, false).rotation.x = -0.35;
+    addBox(g, 0.2, 0.32, 0.55, mWhite, -0.3, 0.68, -0.58, false);
+    addBox(g, 0.2, 0.32, 0.55, mWhite, 0.3, 0.68, -0.58, false);
+    addCyl(g, 0.032, 0.032, 0.72, 6, mChrome, 0, 1.06, 0.48, false).rotation.z = Math.PI / 2;
+    addBox(g, 0.14, 0.12, 0.14, barL, -0.22, 1.08, -0.82, false);
+    addBox(g, 0.14, 0.12, 0.14, barR, 0.22, 1.08, -0.82, false);
+    addSphere(g, 0.09, 8, 8, new T.MeshStandardMaterial({ color: 0xfff8dc, emissive: 0xffefc0, emissiveIntensity: 0.7 }), 0, 0.88, 0.82, false);
+
+    // Uniformed Officer Rider
+    const rider = createCharacter({ gender: 'male', shirt: 0x1e3a8a, pants: 0x0f172a, cap: 0xf8fafc });
+    rider.group.position.set(0, 0.38, -0.08);
+    rider.ll.rotation.x = -0.78;
+    rider.lr.rotation.x = -0.78;
+    rider.al.rotation.x = -1.08;
+    rider.ar.rotation.x = -1.08;
+    g.add(rider.group);
+
+    return {
+      group: g,
+      wheels,
+      rider,
+      policeBarL: barL,
+      policeBarR: barR,
+      halfW: 0.65,
+      halfL: 1.25,
+      rideY: 0,
+    };
   }
 
   // 2C. Curved Contoured Ocean Yachts & Explorer Ships
@@ -1608,22 +1743,56 @@ export function createModelBuilders(T, tex, isSoftwareGl = false) {
     };
   }
 
-  // 4C. VoltFuel Station
-  function createFuelStation({ x, z, rotY = 0 }) {
+  // Helper: quick canvas signboard texture for branded Fuel Stations, Zoo, Dealership & Landmarks
+  function makeLabelTexture(text, bg = '#0f172a', fg = '#38bdf8', sub = '') {
+    const c = document.createElement('canvas');
+    c.width = 512; c.height = 160;
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = bg; ctx.fillRect(0, 0, 512, 160);
+    ctx.strokeStyle = fg; ctx.lineWidth = 10; ctx.strokeRect(8, 8, 496, 144);
+    ctx.fillStyle = fg;
+    ctx.font = 'bold 58px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(text, 256, sub ? 66 : 82);
+    if (sub) {
+      ctx.fillStyle = '#e2e8f0';
+      ctx.font = '600 28px sans-serif';
+      ctx.fillText(sub, 256, 118);
+    }
+    const t = new T.CanvasTexture(c);
+    t.needsUpdate = true;
+    return t;
+  }
+
+  // 4C. Branded Fuel Station (NovaFuel, FuFuEL, VoltPeak, TurboDrop, etc.)
+  function createFuelStation({ x, z, rotY = 0, brand = 'NovaFuel', brandColor = 0x22c55e, brandHex = '#22c55e' }) {
     const g = new T.Group();
     g.position.set(x, 0, z);
     g.rotation.y = rotY;
 
     const mCanopy = stdMat(0x0f172a, 0.32, 0.68);
-    const mNeon = stdMat(0x22c55e, 0.2, 0.2, null, { emissive: 0x16a34a, emissiveIntensity: 0.75 });
+    const mNeon = stdMat(brandColor, 0.2, 0.2, null, { emissive: brandColor, emissiveIntensity: 0.78 });
     const mPillar = stdMat(0xe2e8f0, 0.25, 0.8);
-    const mPump = stdMat(0x10b981, 0.38, 0.42);
+    const mPump = stdMat(brandColor, 0.38, 0.42);
     const mPad = stdMat(0x334155, 0.85, 0.08, tex.asphalt);
 
     addBox(g, 13, 0.08, 10, mPad, 0, 0.04, 0, false);
-    addBox(g, 4.4, 0.04, 6.2, stdMat(0x16a34a, 0.4, 0.1, null, { emissive: 0x16a34a, emissiveIntensity: 0.5 }), 0, 0.09, 2.2, false);
+    addBox(g, 4.4, 0.04, 6.2, stdMat(brandColor, 0.4, 0.1, null, { emissive: brandColor, emissiveIntensity: 0.5 }), 0, 0.09, 2.2, false);
     addBox(g, 12.2, 0.45, 8.6, mCanopy, 0, 4.5, 0, true);
-    addBox(g, 12.4, 0.12, 8.8, mNeon, 0, 4.32, 0, false);
+    addBox(g, 12.4, 0.14, 8.8, mNeon, 0, 4.32, 0, false);
+
+    // Distinct illuminated canopy brand sign (front & back)
+    const signTex = makeLabelTexture(brand, '#0b1120', brandHex, 'FUEL · 24/7');
+    const signMat = new T.MeshBasicMaterial({ map: signTex });
+    const signF = new T.Mesh(new T.PlaneGeometry(7.6, 1.3), signMat);
+    signF.position.set(0, 5.25, 4.36);
+    g.add(signF);
+    const signB = new T.Mesh(new T.PlaneGeometry(7.6, 1.3), signMat);
+    signB.position.set(0, 5.25, -4.36);
+    signB.rotation.y = Math.PI;
+    g.add(signB);
+
     for (const px of [-4.6, 4.6]) {
       addCyl(g, 0.24, 0.28, 4.3, 10, mPillar, px, 2.15, -2.6, false);
       addCyl(g, 0.24, 0.28, 4.3, 10, mPillar, px, 2.15, 2.6, false);
@@ -1635,7 +1804,7 @@ export function createModelBuilders(T, tex, isSoftwareGl = false) {
     addBox(g, 1.4, 5.2, 0.55, mCanopy, -5.6, 2.6, 3.8, false);
     addBox(g, 1.1, 1.8, 0.6, mNeon, -5.6, 4.0, 3.8, false);
 
-    const robot = createRobot({ color: 0x334155, accent: 0x22c55e, role: 'fuel' });
+    const robot = createRobot({ color: 0x334155, accent: brandColor, role: 'fuel' });
     robot.group.position.set(0, 0.08, -1.2);
     g.add(robot.group);
 
@@ -1643,6 +1812,7 @@ export function createModelBuilders(T, tex, isSoftwareGl = false) {
     return {
       group: g,
       robot,
+      brand,
       triggerPos: new T.Vector3(x + localPad.x, 0, z + localPad.z),
       bounds: { minX: x - 3.6, maxX: x + 3.6, minZ: z - 2.2, maxZ: z - 0.3 },
     };
@@ -1672,12 +1842,32 @@ export function createModelBuilders(T, tex, isSoftwareGl = false) {
     robot.group.rotation.y = -Math.PI / 2;
     g.add(robot.group);
 
-    const localBay = new T.Vector3(0, 0, 1.2).applyAxisAngle(new T.Vector3(0, 1, 0), rotY);
+    const yAxis = new T.Vector3(0, 1, 0);
+    const localBay = new T.Vector3(0, 0, 1.2).applyAxisAngle(yAxis, rotY);
+
+    // Build accurate world-space rotated AABB colliders for ALL 3 solid walls (back, left, right)!
+    function rotatedWallBox(lx, lz, halfW, halfD) {
+      const c = new T.Vector3(lx, 0, lz).applyAxisAngle(yAxis, rotY);
+      const wx = x + c.x;
+      const wz = z + c.z;
+      const absC = Math.abs(Math.cos(rotY));
+      const absS = Math.abs(Math.sin(rotY));
+      const ex = halfW * absC + halfD * absS;
+      const ez = halfW * absS + halfD * absC;
+      return { minX: wx - ex, maxX: wx + ex, minZ: wz - ez, maxZ: wz + ez };
+    }
+    const wallColliders = [
+      rotatedWallBox(0, -5.0, 5.85, 0.45),  // solid back wall
+      rotatedWallBox(-5.4, 0, 0.45, 5.15),  // solid left wall
+      rotatedWallBox(5.4, 0, 0.45, 5.15),   // solid right wall
+    ];
+
     return {
       group: g,
       robot,
       triggerPos: new T.Vector3(x + localBay.x, 0, z + localBay.z),
-      bounds: { minX: x - 5.8, maxX: x + 5.8, minZ: z - 5.4, maxZ: z - 3.6 },
+      bounds: wallColliders[0],
+      colliders: wallColliders,
     };
   }
 
@@ -1768,16 +1958,35 @@ export function createModelBuilders(T, tex, isSoftwareGl = false) {
   function createWeaponMesh(kind) {
     const g = new T.Group();
     const gunMetal = stdMat(0x1e293b, 0.32, 0.82);
+    const chrome = stdMat(0xe2e8f0, 0.16, 0.94);
     const gripMat = stdMat(0x334155, 0.78, 0.1);
+    const olive = stdMat(0x4d6b3f, 0.72, 0.18);
     const accent = stdMat(0x94a3b8, 0.25, 0.9);
     if (kind === 'pistol') {
       addBox(g, 0.06, 0.08, 0.34, gunMetal, 0, 0.04, 0.14, false);
       addBox(g, 0.05, 0.15, 0.08, gripMat, 0, -0.05, 0.02, false);
+    } else if (kind === 'deagle') {
+      addBox(g, 0.08, 0.11, 0.44, chrome, 0, 0.05, 0.18, false);
+      addBox(g, 0.06, 0.18, 0.09, gripMat, 0, -0.06, 0.02, false);
     } else if (kind === 'smg') {
       addBox(g, 0.08, 0.12, 0.56, gunMetal, 0, 0.05, 0.22, false);
       addCyl(g, 0.018, 0.018, 0.28, 6, accent, 0, 0.07, 0.55, false).rotation.x = Math.PI / 2;
       addBox(g, 0.05, 0.2, 0.07, gripMat, 0, -0.09, 0.28, false);
       addBox(g, 0.055, 0.16, 0.09, gripMat, 0, -0.05, 0.05, false);
+    } else if (kind === 'm4') {
+      addBox(g, 0.07, 0.11, 0.78, gunMetal, 0, 0.06, 0.28, false);
+      addCyl(g, 0.02, 0.02, 0.38, 8, gunMetal, 0, 0.08, 0.74, false).rotation.x = Math.PI / 2;
+      addBox(g, 0.045, 0.22, 0.08, gripMat, 0, -0.08, 0.36, false);
+      addBox(g, 0.06, 0.14, 0.26, gripMat, 0, 0.04, -0.18, false);
+      addBox(g, 0.045, 0.06, 0.18, accent, 0, 0.14, 0.22, false);
+    } else if (kind === 'rpg7') {
+      addCyl(g, 0.055, 0.055, 1.15, 10, olive, 0, 0.08, 0.24, false).rotation.x = Math.PI / 2;
+      addCyl(g, 0.085, 0.04, 0.28, 10, stdMat(0x7c2d12, 0.5, 0.2), 0, 0.08, 0.92, false).rotation.x = Math.PI / 2;
+      addBox(g, 0.05, 0.18, 0.08, gripMat, 0, -0.05, 0.32, false);
+    } else if (kind === 'homing') {
+      addCyl(g, 0.072, 0.072, 1.24, 10, olive, 0, 0.09, 0.28, false).rotation.x = Math.PI / 2;
+      addCyl(g, 0.095, 0.095, 0.18, 10, stdMat(0xdc2626, 0.3, 0.3), 0, 0.09, 0.88, false).rotation.x = Math.PI / 2;
+      addBox(g, 0.12, 0.11, 0.24, gunMetal, 0.06, 0.18, 0.45, false);
     } else if (kind === 'baton') {
       addCyl(g, 0.028, 0.032, 0.58, 8, gunMetal, 0, 0.02, 0.22, false).rotation.x = Math.PI / 2;
       addCyl(g, 0.036, 0.036, 0.16, 8, gripMat, 0, 0.02, -0.02, false).rotation.x = Math.PI / 2;
@@ -1790,9 +1999,135 @@ export function createModelBuilders(T, tex, isSoftwareGl = false) {
     while (char.weaponMount.children.length > 0) {
       char.weaponMount.remove(char.weaponMount.children[0]);
     }
-    if (kind === 'pistol' || kind === 'smg' || kind === 'baton') {
+    if (['pistol', 'smg', 'deagle', 'm4', 'rpg7', 'homing', 'baton'].includes(kind)) {
       char.weaponMount.add(createWeaponMesh(kind));
     }
+  }
+
+  // 4F2. Stylized Low-Poly 3D Wildlife & Zoo Animals
+  function createAnimal(kind = 'deer') {
+    const g = new T.Group();
+    const isLion = kind === 'lion';
+    const isBear = kind === 'bear';
+    const isFox = kind === 'fox';
+    const isGiraffe = kind === 'giraffe';
+    const isElephant = kind === 'elephant';
+
+    const coatCol = isLion ? 0xd9a14a : isBear ? 0x5c3a21 : isFox ? 0xea580c : isGiraffe ? 0xfbbf24 : isElephant ? 0x6b7280 : 0x9a6b3d;
+    const coat = stdMat(coatCol, 0.88, 0.03);
+    const dark = stdMat(0x2d1d12, 0.9, 0.02);
+
+    const sc = isElephant ? 1.55 : isGiraffe ? 1.25 : isBear ? 1.15 : isFox ? 0.65 : 1.0;
+    addBox(g, 0.56 * sc, 0.52 * sc, 1.08 * sc, coat, 0, 0.86 * sc, 0, true);
+    for (const lx of [-0.18, 0.18]) {
+      for (const lz of [-0.36, 0.36]) {
+        addBox(g, 0.14 * sc, 0.68 * sc, 0.14 * sc, coat, lx * sc, 0.34 * sc, lz * sc, true);
+      }
+    }
+    if (isGiraffe) {
+      addBox(g, 0.24, 1.9, 0.24, coat, 0, 2.05, 0.58, true);
+      addBox(g, 0.32, 0.28, 0.52, coat, 0, 3.02, 0.72, true);
+    } else if (isElephant) {
+      addSphere(g, 0.58, 10, 8, coat, 0, 1.58, 0.86, true);
+      addBox(g, 0.16, 0.95, 0.56, coat, -0.68, 1.62, 0.74, false);
+      addBox(g, 0.16, 0.95, 0.56, coat, 0.68, 1.62, 0.74, false);
+      addCyl(g, 0.16, 0.1, 0.95, 8, coat, 0, 1.15, 1.42, false).rotation.x = 0.28;
+    } else {
+      addBox(g, 0.34 * sc, 0.32 * sc, 0.44 * sc, coat, 0, 1.18 * sc, 0.62 * sc, true);
+      if (isLion) addBox(g, 0.52, 0.52, 0.26, stdMat(0x78350f, 0.92, 0.02), 0, 1.18, 0.46, true);
+      if (kind === 'deer') {
+        addCyl(g, 0.025, 0.03, 0.42, 6, dark, -0.14, 1.48, 0.62, false).rotation.z = 0.3;
+        addCyl(g, 0.025, 0.03, 0.42, 6, dark, 0.14, 1.48, 0.62, false).rotation.z = -0.3;
+      }
+      if (isFox) addBox(g, 0.16, 0.16, 0.48, stdMat(0xf8fafc, 0.85, 0.02), 0, 0.56, -0.58, false);
+    }
+    return { group: g, kind };
+  }
+
+  // 4F3. Lamborghini Dealership Showroom (Walk inside to steal parked Lambos!)
+  function createShowroom({ x, z, rotY = 0 }) {
+    const g = new T.Group();
+    g.position.set(x, 0, z);
+    g.rotation.y = rotY;
+    const mFloor = stdMat(0x111827, 0.2, 0.7);
+    const mWall = stdMat(0x1e293b, 0.4, 0.5);
+    const mGlass = new T.MeshStandardMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.24, roughness: 0.05, metalness: 0.8 });
+    const mGold = stdMat(0xfacc15, 0.22, 0.5, null, { emissive: 0xeab308, emissiveIntensity: 0.65 });
+
+    addBox(g, 18, 0.14, 12, mFloor, 0, 0.07, 0, false);
+    addBox(g, 18, 5.2, 0.45, mWall, 0, 2.6, -5.8, true);
+    addBox(g, 0.45, 5.2, 11.6, mGlass, -8.8, 2.6, 0, false);
+    addBox(g, 0.45, 5.2, 11.6, mGlass, 8.8, 2.6, 0, false);
+    addBox(g, 18.4, 0.5, 12.4, mWall, 0, 5.25, 0, false);
+    addBox(g, 18.6, 0.14, 12.6, mGold, 0, 5.0, 0, false);
+
+    const signMat = new T.MeshBasicMaterial({ map: makeLabelTexture('LAMBORGHINI', '#09090b', '#facc15', 'AUTOMOBILI SHOWROOM') });
+    const sign = new T.Mesh(new T.PlaneGeometry(11.5, 1.9), signMat);
+    sign.position.set(0, 6.25, 6.1);
+    g.add(sign);
+
+    const yAxis = new T.Vector3(0, 1, 0);
+    const makeBoxCol = (lx, lz, hw, hd) => {
+      const c = new T.Vector3(lx, 0, lz).applyAxisAngle(yAxis, rotY);
+      const ex = Math.abs(Math.cos(rotY)) * hw + Math.abs(Math.sin(rotY)) * hd;
+      const ez = Math.abs(Math.sin(rotY)) * hw + Math.abs(Math.cos(rotY)) * hd;
+      return { minX: x + c.x - ex, maxX: x + c.x + ex, minZ: z + c.z - ez, maxZ: z + c.z + ez };
+    };
+    return {
+      group: g,
+      colliders: [makeBoxCol(0, -5.8, 9.0, 0.35), makeBoxCol(-8.8, 0, 0.35, 5.8), makeBoxCol(8.8, 0, 0.35, 5.8)],
+    };
+  }
+
+  // 4F4. Civic Landmarks (Schools, Universities, Museums, Theaters, Supermarkets, Hypermarkets, Malls, Logistics)
+  function createCivicLandmark({ kind = 'school', x, z, rotY = 0, label = '' }) {
+    const g = new T.Group();
+    g.position.set(x, 0, z);
+    g.rotation.y = rotY;
+    const palette = {
+      school: { w: 18, d: 12, h: 7.2, body: 0xe2e8f0, trim: 0x3b82f6, title: label || 'HIGH SCHOOL', sub: 'NOVATERRA EDUCATION' },
+      university: { w: 26, d: 16, h: 11.5, body: 0xd6d3d1, trim: 0x1d4ed8, title: label || 'STATE UNIVERSITY', sub: 'CAMPUS HALL' },
+      museum: { w: 22, d: 14, h: 8.6, body: 0xf1f5f9, trim: 0xd97706, title: label || 'GRAND MUSEUM', sub: 'ART & HISTORY' },
+      theater: { w: 20, d: 14, h: 9.2, body: 0x1e293b, trim: 0xef4444, title: label || 'CITY THEATER', sub: 'LIVE SHOWS' },
+      supermarket: { w: 18, d: 12, h: 5.8, body: 0xf8fafc, trim: 0x10b981, title: label || 'FRESH MARKET', sub: 'SUPERMARKET' },
+      hypermarket: { w: 28, d: 16, h: 7.0, body: 0xe2e8f0, trim: 0x0ea5e9, title: label || 'MEGA HYPERMART', sub: 'WHOLESALE 24/7' },
+      mall: { w: 32, d: 20, h: 10.5, body: 0x334155, trim: 0xa855f7, title: label || 'APEX MALL', sub: 'SHOPPING & DINING' },
+      logistics: { w: 28, d: 16, h: 8.0, body: 0x475569, trim: 0xf97316, title: label || 'NOVAFREIGHT', sub: 'LOGISTICS DEPOT' },
+    };
+    const cfg = palette[kind] || palette.school;
+    const hexStr = `#${cfg.trim.toString(16).padStart(6, '0')}`;
+    addBox(g, cfg.w, cfg.h, cfg.d, stdMat(cfg.body, 0.72, 0.14), 0, cfg.h / 2, 0, true);
+    addBox(g, cfg.w + 0.6, 0.65, cfg.d + 0.6, stdMat(cfg.trim, 0.35, 0.35, null, { emissive: cfg.trim, emissiveIntensity: 0.25 }), 0, cfg.h + 0.32, 0, false);
+    addBox(g, cfg.w * 0.72, cfg.h * 0.42, 0.22, stdMat(0x0f172a, 0.15, 0.8), 0, cfg.h * 0.32, cfg.d / 2 + 0.08, false);
+    if (kind === 'university' || kind === 'museum') {
+      for (let cx = -cfg.w * 0.3; cx <= cfg.w * 0.31; cx += cfg.w * 0.2) {
+        addCyl(g, 0.42, 0.48, cfg.h * 0.9, 10, stdMat(0xf8fafc, 0.7, 0.1), cx, cfg.h * 0.45, cfg.d / 2 + 0.55, false);
+      }
+    }
+    const signMat = new T.MeshBasicMaterial({ map: makeLabelTexture(cfg.title, '#0b1120', hexStr, cfg.sub) });
+    const sign = new T.Mesh(new T.PlaneGeometry(Math.min(13, cfg.w * 0.68), 1.9), signMat);
+    sign.position.set(0, cfg.h + 1.5, cfg.d / 2 + 0.2);
+    g.add(sign);
+
+    const ex = Math.abs(Math.cos(rotY)) * (cfg.w / 2 + 0.3) + Math.abs(Math.sin(rotY)) * (cfg.d / 2 + 0.3);
+    const ez = Math.abs(Math.sin(rotY)) * (cfg.w / 2 + 0.3) + Math.abs(Math.cos(rotY)) * (cfg.d / 2 + 0.3);
+    return { group: g, bounds: { minX: x - ex, maxX: x + ex, minZ: z - ez, maxZ: z + ez } };
+  }
+
+  function createLogProp() {
+    const g = new T.Group();
+    const lg = addCyl(g, 0.34, 0.36, 5.6, 10, stdMat(0x6d4528, 0.92, 0.03), 0, 0.35, 0, true);
+    lg.rotation.z = Math.PI / 2;
+    return g;
+  }
+
+  function createRoadblockProp() {
+    const g = new T.Group();
+    addBox(g, 4.4, 0.95, 0.65, stdMat(0x94a3b8, 0.85, 0.05), 0, 0.48, 0, true);
+    addBox(g, 4.45, 0.25, 0.72, stdMat(0xef4444, 0.35, 0.1, null, { emissive: 0xdc2626, emissiveIntensity: 0.55 }), 0, 0.82, 0, false);
+    addSphere(g, 0.16, 8, 6, stdMat(0xf59e0b, 0.2, 0.2, null, { emissive: 0xf59e0b, emissiveIntensity: 1.5 }), -1.8, 1.12, 0, false);
+    addSphere(g, 0.16, 8, 6, stdMat(0x38bdf8, 0.2, 0.2, null, { emissive: 0x38bdf8, emissiveIntensity: 1.5 }), 1.8, 1.12, 0, false);
+    return g;
   }
 
   // 4G. 5-Star Police Pursuit Helicopter + Night Searchlight Cone
@@ -2058,7 +2393,9 @@ export function createModelBuilders(T, tex, isSoftwareGl = false) {
       kind === 'house_multi' ||
       kind === 'tower_multi' ||
       kind === 'police_hq' ||
-      kind === 'prison_block'
+      kind === 'prison_block' ||
+      kind === 'cityhall' ||
+      kind === 'skyscraper'
     );
     const W = (kind === 'police_hq' || kind === 'prison_block') ? 26 : (kind === 'home' || kind === 'cinema') ? 24 : 20;
     const D = (kind === 'police_hq' || kind === 'prison_block') ? 20 : (kind === 'home' || kind === 'cinema') ? 20 : 16;
@@ -2083,9 +2420,14 @@ export function createModelBuilders(T, tex, isSoftwareGl = false) {
     addBox(g, 0.4, H, D, mWall, -W / 2, H / 2, 0, false);
     addBox(g, 0.4, H, D, mWall, W / 2, H / 2, 0, false);
 
-    const roomLight1 = new T.PointLight(kind === 'cinema' ? 0x818cf8 : 0xffe8c6, kind === 'cinema' ? 1.0 : 1.5, 38, 1.1);
-    roomLight1.position.set(0, H - 0.8, 0);
+    const roomLight1 = new T.PointLight(kind === 'cinema' ? 0x818cf8 : 0xffe8c6, kind === 'cinema' ? 1.15 : 1.75, 42, 1.0);
+    roomLight1.position.set(0, H - 0.7, 0);
     g.add(roomLight1);
+    if (hasUpperFloor) {
+      const upperLight = new T.PointLight(0xfff1d6, 1.1, 28, 1.1);
+      upperLight.position.set(0, floor2Y + 3.2, -D * 0.28);
+      g.add(upperLight);
+    }
 
     const exitMat = new T.MeshStandardMaterial({ color: 0x34d399, emissive: 0x10b981, emissiveIntensity: 0.65 });
     addBox(g, 1.9, 2.7, 0.24, mBeam, 0, 1.35, D / 2 - 0.15, false);
@@ -2103,39 +2445,57 @@ export function createModelBuilders(T, tex, isSoftwareGl = false) {
     let tvScreen = null;
     let cinemaScreen = null;
 
-    // Shared 2nd-floor Mezzanine + Walkable Staircase Builder
+    // Shared 2nd-floor Mezzanine + Walkable Staircase Builder (glowing entry strip + smooth ramp!)
     function addSecondFloor(stairX, stairZStart, stairZEnd, deckMinZ, deckMaxZ, isSteel = false) {
       const matFloor = isSteel ? mTile : mWood;
       const matStep = isSteel ? mMetal : mBeam;
-      const steps = 12;
+      const steps = 14;
       const zSpan = stairZEnd - stairZStart;
       for (let i = 0; i < steps; i++) {
         const t = (i + 0.5) / steps;
-        addBox(g, 2.3, 0.24, Math.abs(zSpan) / steps + 0.18, matStep, stairX, t * floor2Y - 0.12, stairZStart + t * zSpan, false);
+        addBox(g, 2.7, 0.26, Math.abs(zSpan) / steps + 0.22, matStep, stairX, t * floor2Y - 0.13, stairZStart + t * zSpan, false);
       }
+      // Clear illuminated green entry indicator strip at foot of stairs so player always sees upstairs path
+      addBox(g, 2.4, 0.06, 0.85, exitMat, stairX, 0.03, stairZStart + (zSpan < 0 ? 0.55 : -0.55), false);
+      // Side handrails along staircase
+      const railMat = isSteel ? mMetal : mBeam;
+      const stairLen = Math.hypot(zSpan, floor2Y);
+      const stairAng = Math.atan2(floor2Y, Math.abs(zSpan));
+      for (const sxOff of [-1.4, 1.4]) {
+        const hr = addBox(g, 0.1, 0.12, stairLen, railMat, stairX + sxOff, floor2Y * 0.5 + 0.85, (stairZStart + stairZEnd) * 0.5, false);
+        hr.rotation.x = zSpan < 0 ? -stairAng : stairAng;
+      }
+
       const deckD = deckMaxZ - deckMinZ;
       const deckCz = (deckMinZ + deckMaxZ) * 0.5;
-      addBox(g, W - 0.6, 0.24, deckD, matFloor, 0, floor2Y - 0.12, deckCz, false);
-      // Protective Railing (leave gap around stair top)
-      const railMat = isSteel ? mMetal : mBeam;
-      addBox(g, Math.max(0.5, (stairX - 1.35) + (W / 2 - 0.4)), 0.9, 0.16, railMat, ((stairX - 1.35) - (W / 2 - 0.4)) / 2, floor2Y + 0.45, deckMaxZ - 0.12, false);
-      addBox(g, Math.max(0.5, (W / 2 - 0.4) - (stairX + 1.35)), 0.9, 0.16, railMat, ((W / 2 - 0.4) + (stairX + 1.35)) / 2, floor2Y + 0.45, deckMaxZ - 0.12, false);
+      addBox(g, W - 0.6, 0.26, deckD, matFloor, 0, floor2Y - 0.13, deckCz, false);
+      // Protective Railing (leave generous 3.2m opening at top of stairs)
+      const gapL = stairX - 1.65;
+      const gapR = stairX + 1.65;
+      const leftEdge = -(W / 2 - 0.4);
+      const rightEdge = W / 2 - 0.4;
+      if (gapL > leftEdge + 0.4) {
+        addBox(g, gapL - leftEdge, 0.9, 0.16, railMat, (gapL + leftEdge) * 0.5, floor2Y + 0.45, deckMaxZ - 0.12, false);
+      }
+      if (rightEdge > gapR + 0.4) {
+        addBox(g, rightEdge - gapR, 0.9, 0.16, railMat, (rightEdge + gapR) * 0.5, floor2Y + 0.45, deckMaxZ - 0.12, false);
+      }
 
       stairRegions.push({
-        minX: originX + stairX - 1.25,
-        maxX: originX + stairX + 1.25,
+        minX: originX + stairX - 1.55,
+        maxX: originX + stairX + 1.55,
         startZ: originZ + stairZStart,
         endZ: originZ + stairZEnd,
         topY: floor2Y,
       });
       upperDecks.push({
-        minX: originX - W / 2 + 0.5,
-        maxX: originX + W / 2 - 0.5,
+        minX: originX - W / 2 + 0.45,
+        maxX: originX + W / 2 - 0.45,
         minZ: originZ + deckMinZ,
         maxZ: originZ + deckMaxZ,
         y: floor2Y,
-        stairMinX: originX + stairX - 1.35,
-        stairMaxX: originX + stairX + 1.35,
+        stairMinX: originX + stairX - 1.65,
+        stairMaxX: originX + stairX + 1.65,
       });
     }
 
@@ -2364,19 +2724,25 @@ export function createModelBuilders(T, tex, isSoftwareGl = false) {
         { name: 'Buy Ticket & Caramel Popcorn', x: originX + 6.8, z: originZ + 4.8, r: 2.8, type: 'cinema_counter' }
       );
     } else if (kind === 'cityhall') {
+      addSecondFloor(6.4, 4.4, -1.6, -7.6, -1.6, true);
       addBox(g, 14, 0.04, 10, mTile, 0, 0.02, 0, false);
       addBox(g, 8.2, 1.1, 1.4, stdMat(0x1e3a8a, 0.5, 0.2), 0, 0.55, -4.5, false);
       addBox(g, 1.4, 0.85, 0.7, stdMat(0xfacc15, 0.3, 0.4), -1.8, 1.5, -4.5, false);
       addBox(g, 2.2, 1.5, 0.15, stdMat(0x2563eb, 0.4, 0.2), 0, 2.8, -7.7, false);
+      // 2F Mayor's Balcony & Council Desk
+      addBox(g, 5.2, 0.85, 1.6, mBeam, -2.2, floor2Y + 0.425, -4.8, false);
+      addBox(g, 1.8, 0.5, 1.2, stdMat(0x1e3a8a, 0.7, 0.1), -2.2, floor2Y + 0.25, -6.2, false);
       const clerk = createCharacter({ gender: 'female', shirt: 0x1e3a8a, pants: 0x0f172a, hair: 0x3b2820 });
       clerk.group.position.set(0, 0, -5.8);
       g.add(clerk.group);
       interactables.push(
-        { name: 'City Hall Permit Desk (Apply for House Permit)', x: originX, z: originZ - 2.6, r: 3.4, type: 'cityhall_desk' },
-        { name: 'Sit in City Hall Waiting Lounge', x: originX - 6.0, z: originZ + 1.5, r: 2.4, type: 'sit', seatX: originX - 6.0, seatZ: originZ + 1.5, seatY: 0.48, seatRotY: Math.PI / 2, mood: 8, label: 'Waiting in City Hall lobby.' }
+        { name: 'City Hall Permit Desk (Apply for House Permit)', x: originX, y: 0, z: originZ - 2.6, r: 3.4, type: 'cityhall_desk' },
+        { name: 'Sit in City Hall Waiting Lounge', x: originX - 6.0, y: 0, z: originZ + 1.5, r: 2.4, type: 'sit', seatX: originX - 6.0, seatZ: originZ + 1.5, seatY: 0.48, seatRotY: Math.PI / 2, mood: 8, label: 'Waiting in City Hall lobby.' },
+        { name: '2F Mayor Council Desk (+$40 Civic Bonus)', x: originX - 2.2, y: floor2Y, z: originZ - 3.6, r: 2.8, type: 'home_pc' }
       );
       addBox(g, 1.2, 0.46, 3.2, stdMat(0x334155, 0.75, 0.05), -6.2, 0.23, 1.5, false);
     } else if (kind === 'skyscraper') {
+      addSecondFloor(-6.4, 4.4, -1.6, -7.6, -1.6, true);
       addBox(g, 16, 0.04, 12, mTile, 0, 0.02, 0, false);
       addBox(g, 5.2, 1.05, 1.2, stdMat(0x0f172a, 0.3, 0.5), -3.5, 0.525, -2.5, false);
       const mGold = stdMat(0xf59e0b, 0.25, 0.85);
@@ -2384,9 +2750,12 @@ export function createModelBuilders(T, tex, isSoftwareGl = false) {
       addBox(g, 3.4, H, 0.2, stdMat(0x334155, 0.4, 0.6), 1.7, H / 2, -5.8, false);
       addBox(g, 3.4, 2.9, 0.14, mGold, 0, 1.45, -4.4, false);
       addBox(g, 2.6, 2.5, 0.2, stdMat(0x38bdf8, 0.15, 0.85, null, { emissive: 0x0284c7, emissiveIntensity: 0.35 }), 0, 1.35, -4.34, false);
+      // 2F Mezzanine Sky Lounge
+      addBox(g, 4.6, 0.82, 1.4, mBeam, 4.2, floor2Y + 0.41, -4.8, false);
       interactables.push(
-        { name: 'Take Elevator to 40F Skydeck Observatory', x: originX, z: originZ - 3.0, r: 3.2, type: 'skyscraper_up' },
-        { name: 'Reception Concierge', x: originX - 3.5, z: originZ - 0.8, r: 2.6, type: 'npc', npcName: 'SkyTower Concierge', npcRole: 'Building Manager' }
+        { name: 'Take Elevator to 40F Skydeck Observatory', x: originX, y: 0, z: originZ - 3.0, r: 3.2, type: 'skyscraper_up' },
+        { name: 'Reception Concierge', x: originX - 3.5, y: 0, z: originZ - 0.8, r: 2.6, type: 'npc', npcName: 'SkyTower Concierge', npcRole: 'Building Manager' },
+        { name: '2F Executive Lounge (+$45 Bonus)', x: originX + 4.2, y: floor2Y, z: originZ - 3.4, r: 2.8, type: 'home_pc' }
       );
     }
 
@@ -2427,6 +2796,7 @@ export function createModelBuilders(T, tex, isSoftwareGl = false) {
     deformCar,
     repairCar,
     createBicycle,
+    createPoliceBike,
     createShip,
     createHelicopter,
     createTank,
@@ -2444,6 +2814,12 @@ export function createModelBuilders(T, tex, isSoftwareGl = false) {
     createDriveThruBuilding,
     createFuelStation,
     createRepairGarage,
+    createAnimal,
+    createShowroom,
+    createCivicLandmark,
+    createLogProp,
+    createRoadblockProp,
+    makeLabelTexture,
     createFootballStadium,
     createInteriorZone,
   };
