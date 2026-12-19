@@ -3518,9 +3518,19 @@ export function createWorld(T, scene, tex, models, isSoftwareGl) {
       }
       if (n.knockTimer > 0) {
         n.knockTimer -= dt;
-        n.group.rotation.x = -Math.PI / 2;
-        n.group.position.y = 0.24;
-        if (n.knockTimer <= 0) n.group.rotation.x = 0;
+        n.x += (n.vx || 0) * dt;
+        n.z += (n.vz || 0) * dt;
+        n.vx = (n.vx || 0) * Math.exp(-3.3 * dt);
+        n.vz = (n.vz || 0) * Math.exp(-3.3 * dt);
+        n.vy = (n.vy || 0) - 18 * dt;
+        n.y = Math.max(0, (n.y || 0) + n.vy * dt);
+        if (n.y <= 0.01 && n.vy < -1.5) n.vy = -n.vy * 0.28;
+        const kMax = n.knockMax || 1.5;
+        const kRem = Math.max(0, n.knockTimer);
+        const fallAmt = kRem > kMax * 0.28 ? Math.min(1, (kMax - kRem) * 4.5 + 0.35) : (kRem / (kMax * 0.28));
+        n.group.position.set(n.x, n.y + fallAmt * 0.24, n.z);
+        n.group.rotation.set(-Math.PI / 2 * fallAmt, n.knockHeading || n.heading, (n.knockSpin || 0.3) * fallAmt);
+        if (n.knockTimer <= 0) { n.group.rotation.set(0, n.heading, 0); n.y = 0; n.vy = 0; }
         continue;
       }
       if (n.companionActive) {
@@ -3702,9 +3712,20 @@ export function createWorld(T, scene, tex, models, isSoftwareGl) {
       }
       if (cp.knockTimer > 0) {
         cp.knockTimer -= dt;
-        cp.group.rotation.x = -Math.PI / 2;
-        cp.group.position.y = cp.y + 0.24;
-        if (cp.knockTimer <= 0) cp.group.rotation.x = 0;
+        cp.x += (cp.vx || 0) * dt;
+        cp.z += (cp.vz || 0) * dt;
+        cp.vx = (cp.vx || 0) * Math.exp(-3.3 * dt);
+        cp.vz = (cp.vz || 0) * Math.exp(-3.3 * dt);
+        const baseY = cp.y || 0;
+        cp.vy = (cp.vy || 0) - 18 * dt;
+        cp._airY = Math.max(baseY, (cp._airY ?? baseY) + cp.vy * dt);
+        if (cp._airY <= baseY + 0.01 && cp.vy < -1.5) cp.vy = -cp.vy * 0.28;
+        const kMax = cp.knockMax || 1.5;
+        const kRem = Math.max(0, cp.knockTimer);
+        const fallAmt = kRem > kMax * 0.28 ? Math.min(1, (kMax - kRem) * 4.5 + 0.35) : (kRem / (kMax * 0.28));
+        cp.group.position.set(cp.x, cp._airY + fallAmt * 0.24, cp.z);
+        cp.group.rotation.set(-Math.PI / 2 * fallAmt, cp.knockHeading || cp.heading, (cp.knockSpin || 0.3) * fallAmt);
+        if (cp.knockTimer <= 0) { cp.group.rotation.set(0, cp.heading, 0); cp._airY = baseY; cp.vy = 0; }
         continue;
       }
       if (cp.pauseTimer > 0) {

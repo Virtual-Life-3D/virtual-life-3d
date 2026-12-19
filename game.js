@@ -1,7 +1,7 @@
 import { createTextures } from './src/textures.js';
 import { SoundEngine } from './src/audio.js?v=3';
 import { createModelBuilders } from './src/models.js?v=3';
-import { createWorld } from './src/world.js?v=4';
+import { createWorld } from './src/world.js?v=5';
 
 (() => {
   'use strict';
@@ -2233,10 +2233,7 @@ import { createWorld } from './src/world.js?v=4';
             // Solid knockback away from punch!
             const nx = dx / (dist || 1);
             const nz = dz / (dist || 1);
-            a.x += nx * 0.72;
-            a.z += nz * 0.72;
-            a.group.position.x = a.x;
-            a.group.position.z = a.z;
+            knockbackActor(a, nx, nz, 5.5, 0.75);
             hitActor(a, 28, a.isCop ? 'Assaulting a Police Officer' : 'Street Brawl');
             world.spawnParticle(a.x, (a.y || 0) + 1.45, a.z, nx * 2.5, 2.2, nz * 2.5, 0xfef08a, 0.32, 0.28);
             if (!a.dead && (!a.voiceCd || a.voiceCd <= 0)) {
@@ -3242,31 +3239,70 @@ import { createWorld } from './src/world.js?v=4';
     return { x: rx, z: rz, hit };
   }
 
-  function resolveVehicleCollisions(car, x, z, radius = 1.15) {
+  // Unified solid GTA-style actor knockback (launch velocity, airborne arc, ground tumble & rise-up!)
+  function knockbackActor(a, dirX, dirZ, power = 8.5, duration = 1.65) {
+    if (!a) return;
+    const len = Math.hypot(dirX, dirZ) || 1;
+    const ux = dirX / len;
+    const uz = dirZ / len;
+    a.vx = (a.vx || 0) * 0.25 + ux * power;
+    a.vz = (a.vz || 0) * 0.25 + uz * power;
+    a.vy = Math.max(a.vy || 0, Math.min(5.2, 1.8 + power * 0.28));
+    a.knockTimer = Math.max(a.knockTimer || 0, duration);
+    a.knockMax = Math.max(a.knockMax || 1, duration);
+    a.knockSpin = (Math.random() < 0.5 ? -1 : 1) * (0.35 + Math.random() * 0.45);
+    a.knockHeading = Math.atan2(ux, uz);
+  }
+
+  // Unified spine-capsule collision against ALL vehicles (cars, traffic, police cruisers, police bikes, bicycles & tanks!)
+  function resolveCircleVsAllVehicles(x, z, selfY = 0, radius = 0.65, skipObj = null, pushOther = true) {
     let rx = x;
     let rz = z;
     let hit = false;
-    const selfY = car ? (car.y || 0) : (player.y || 0);
-    const lists = [world.cars, world.trafficCars, world.policePatrols, world.policeBikes || []];
-    for (let listIdx = 0; listIdx < lists.length; listIdx++) {
-      const arr = lists[listIdx];
-      for (const other of arr) {
-        if (!other || other === car) continue;
+    let normX = 0;
+    let normZ = 0;
+    let hitObj = null;
+    const lists = [world.cars, world.trafficCars, world.policePatrols, world.policeBikes || [], world.bicycles || []];
+    for (let li = 0; li < lists.length; li++) {
+      const arr = lists[li];
+      const isBikeList = li === 3 || li === 4;
+      for (let i = 0; i < arr.length; i++) {
+        const other = arr[i];
+        if (!other || other === skipObj) continue;
         if (Math.abs((other.y || 0) - selfY) > 2.4) continue;
-        const dx = rx - other.x;
-        const dz = rz - other.z;
-        const minD = radius + (other.halfW ? Math.min(other.halfW, 1.35) : 1.35);
+        const oFx = Math.sin(other.heading || 0);
+        const oFz = Math.cos(other.heading || 0);
+        const oHalf = isBikeList ? 0.55 : Math.max(0.5, (other.halfL || 2.15) - 0.65);
+        const oRad = isBikeList ? 0.52 : Math.min((other.halfW || 1.05) * 0.94, 1.15);
+        const relX = rx - other.x;
+        const relZ = rz - other.z;
+        const proj = T.MathUtils.clamp(relX * oFx + relZ * oFz, -oHalf, oHalf);
+        const ox = other.x + oFx * proj;
+        const oz = other.z + oFz * proj;
+        const dx = rx - ox;
+        const dz = rz - oz;
+        const minD = radius + oRad;
         const d2 = dx * dx + dz * dz;
-        if (d2 < minD * minD && d2 > 0.0001) {
+        if (d2 < minD * minD) {
           hit = true;
           const d = Math.sqrt(d2);
-          rx = other.x + (dx / d) * minD;
-          rz = other.z + (dz / d) * minD;
+          const nx = d > 0.001 ? dx / d : Math.sin((other.heading || 0) + Math.PI * 0.5);
+          const nz = d > 0.001 ? dz / d : Math.cos((other.heading || 0) + Math.PI * 0.5);
+          const push = minD - d;
+          rx += nx * push;
+          rz += nz * push;
+          normX = nx;
+          normZ = nz;
+          hitObj = other;
+          if (pushOther && isBikeList && other !== skipObj) {
+            other.x -= nx * push * 0.35;
+            other.z -= nz * push * 0.35;
+          }
         }
       }
     }
-    if (world.policeTank && (world.policeTank.active || world.policeTank.returning)) {
-      const tk = world.policeTank;
+    for (const tk of world.policeTanks || []) {
+      if (!(tk.active || tk.returning)) continue;
       const dx = rx - tk.x;
       const dz = rz - tk.z;
       const minD = radius + 2.3;
@@ -3274,11 +3310,22 @@ import { createWorld } from './src/world.js?v=4';
       if (d2 < minD * minD && d2 > 0.0001) {
         hit = true;
         const d = Math.sqrt(d2);
-        rx = tk.x + (dx / d) * minD;
-        rz = tk.z + (dz / d) * minD;
+        const nx = dx / d;
+        const nz = dz / d;
+        rx = tk.x + nx * minD;
+        rz = tk.z + nz * minD;
+        normX = nx;
+        normZ = nz;
+        hitObj = tk;
       }
     }
-    return { x: rx, z: rz, hit };
+    return { x: rx, z: rz, hit, normX, normZ, hitObj };
+  }
+
+  function resolveVehicleCollisions(car, x, z, radius = 1.15) {
+    const selfY = car ? (car.y || 0) : (player.y || 0);
+    const res = resolveCircleVsAllVehicles(x, z, selfY, radius, car, false);
+    return { x: res.x, z: res.z, hit: res.hit };
   }
 
   function getDynamicWorldColliders() {
@@ -3358,16 +3405,16 @@ import { createWorld } from './src/world.js?v=4';
         }
       }
 
-      for (let listIdx = 0; listIdx < 4; listIdx++) {
-        const arr = listIdx === 0 ? world.cars : listIdx === 1 ? world.trafficCars : listIdx === 2 ? world.policePatrols : (world.policeBikes || []);
+      for (let listIdx = 0; listIdx < 5; listIdx++) {
+        const arr = listIdx === 0 ? world.cars : listIdx === 1 ? world.trafficCars : listIdx === 2 ? world.policePatrols : listIdx === 3 ? (world.policeBikes || []) : (world.bicycles || []);
+        const isTwoWheeler = listIdx === 3 || listIdx === 4;
         for (const other of arr) {
           if (!other || other === car) continue;
           if (Math.abs((other.y || 0) - selfY) > 2.4) continue;
-          // Closest point along other vehicle's spine
           const oFx = Math.sin(other.heading || 0);
           const oFz = Math.cos(other.heading || 0);
-          const oHalf = Math.max(0.45, (other.halfL || 2.1) - 0.8);
-          const oRad = Math.min((other.halfW || 1.0) * 0.88, 1.02);
+          const oHalf = isTwoWheeler ? 0.55 : Math.max(0.45, (other.halfL || 2.1) - 0.8);
+          const oRad = isTwoWheeler ? 0.52 : Math.min((other.halfW || 1.0) * 0.88, 1.02);
           const relX = px - other.x;
           const relZ = pz - other.z;
           const proj = T.MathUtils.clamp(relX * oFx + relZ * oFz, -oHalf, oHalf);
@@ -3383,14 +3430,31 @@ import { createWorld } from './src/world.js?v=4';
             const nxNorm = dx / d;
             const nzNorm = dz / d;
             const push = minD - d;
-            // Solid non-sticky separation: push both cars apart cleanly!
-            rx += nxNorm * push * 0.65;
-            rz += nzNorm * push * 0.65;
-            if (other.isPoliceUnit) {
-              other.x -= nxNorm * push * 0.55;
-              other.z -= nzNorm * push * 0.55;
-              other.vx = (other.vx || 0) - nxNorm * 6.5;
-              other.vz = (other.vz || 0) - nzNorm * 6.5;
+            // Solid non-sticky separation: cars bounce bikes/police bikes aside sharply!
+            if (isTwoWheeler) {
+              rx += nxNorm * push * 0.28;
+              rz += nzNorm * push * 0.28;
+              other.x -= nxNorm * push * 1.15;
+              other.z -= nzNorm * push * 1.15;
+              const knockSpd = Math.max(7.5, Math.abs(car.speed || 0) * 0.85);
+              other.vx = (other.vx || 0) - nxNorm * knockSpd;
+              other.vz = (other.vz || 0) - nzNorm * knockSpd;
+              other.wobbleTimer = 0.85;
+              if (listIdx === 3) {
+                other.crashTimer = Math.max(other.crashTimer || 0, 1.35);
+                other.crashSide = (Math.random() < 0.5 ? -1 : 1);
+                other.speed = -4.0;
+              }
+            } else {
+              rx += nxNorm * push * 0.68;
+              rz += nzNorm * push * 0.68;
+              if (other.isPoliceUnit) {
+                other.x -= nxNorm * push * 0.72;
+                other.z -= nzNorm * push * 0.72;
+                other.vx = (other.vx || 0) - nxNorm * 8.5;
+                other.vz = (other.vz || 0) - nzNorm * 8.5;
+                other.speed = -3.8;
+              }
             }
             normX = nxNorm;
             normZ = nzNorm;
@@ -4389,59 +4453,83 @@ import { createWorld } from './src/world.js?v=4';
         targetSpd = 10.5;
         pc.dismounted = false;
       } else if (chasing) {
-        goalX = tx;
-        goalZ = tz;
-        const d = Math.hypot(goalX - pc.x, goalZ - pc.z);
+        // Tactical GTA-style box-in standoff arc (never aim directly into the center of player's car!)
+        const flankAng = (pi * 2.094) + elapsed * 0.22;
+        const rawD = Math.hypot(tx - pc.x, tz - pc.z);
+        const standoffR = activeCar ? 9.5 : 7.5;
+        goalX = rawD > 16 ? tx : tx + Math.cos(flankAng) * standoffR;
+        goalZ = rawD > 16 ? tz : tz + Math.sin(flankAng) * standoffR;
+        const d = Math.hypot(tx - pc.x, tz - pc.z);
         nearestDist = Math.min(nearestDist, d);
-        targetSpd = d > 11 ? Math.min(pc.maxSpeed * 0.88, 28 + wanted * 4.2) : (d > 6.5 ? 11 : 0);
+        targetSpd = rawD > 16 ? Math.min(pc.maxSpeed * 0.90, 29 + wanted * 4.2) : (rawD > standoffR + 1.5 ? 11 : 0);
 
-        // Realistic non-sticky bumper impulse when police hit player car!
-        if (activeCar && d < 4.1 && pc.hitCd <= 0 && Math.abs(pc.speed) > 4) {
-          pc.hitCd = 1.8;
+        // Realistic non-sticky bumper impulse when police cruiser collides with player car!
+        if (activeCar && d < 4.6 && pc.hitCd <= 0) {
+          pc.hitCd = 1.6;
           arrestGraceTimer = Math.max(arrestGraceTimer, 3.0);
           const sepX = (activeCar.x - pc.x) / (d || 1);
           const sepZ = (activeCar.z - pc.z) / (d || 1);
-          activeCar.x += sepX * 1.45;
-          activeCar.z += sepZ * 1.45;
-          pc.x -= sepX * 1.15;
-          pc.z -= sepZ * 1.15;
-          pc.speed = -4.5; // Rebound backward instead of gluing!
-          pc.vx = -sepX * 6;
-          pc.vz = -sepZ * 6;
+          activeCar.x += sepX * 1.1;
+          activeCar.z += sepZ * 1.1;
+          pc.x -= sepX * 1.65;
+          pc.z -= sepZ * 1.65;
+          pc.speed = -5.8;
+          pc.vx = -sepX * 9.5;
+          pc.vz = -sepZ * 9.5;
           activeCar.health = Math.max(0, activeCar.health - 1.2);
-          crashShake = Math.min(0.55, crashShake + 0.3);
-          sound.playCrash(0.42);
+          crashShake = Math.min(0.55, crashShake + 0.34);
+          world.spawnParticle(pc.x + sepX * 1.6, pc.y + 0.65, pc.z + sepZ * 1.6, -sepX * 3, 2.2, -sepZ * 3, 0xfbbf24, 0.32, 0.35);
+          sound.playCrash(0.45);
         }
-        // Dismounted visible officer steps out when cruiser stops near player!
+        // Dismounted visible officer steps out with solid separation & tactical shooting distance!
         const dmCop = (world.dismountedCops || [])[pi];
         if (d < 24 && Math.abs(pc.speed) < 4.5 && !playerHiddenFromPolice) {
           pc.dismounted = true;
           if (dmCop) {
             if (!dmCop.active) {
               dmCop.active = true;
-              dmCop.x = pc.x + Math.cos(pc.heading) * 2.1;
-              dmCop.z = pc.z - Math.sin(pc.heading) * 2.1;
+              dmCop.x = pc.x + Math.cos(pc.heading) * 2.4;
+              dmCop.z = pc.z - Math.sin(pc.heading) * 2.4;
+              dmCop.vx = 0; dmCop.vz = 0; dmCop.vy = 0; dmCop.knockTimer = 0;
               dmCop.y = surfaceHeightAt(dmCop.x, dmCop.z);
               dmCop.group.visible = true;
             }
-            const cdx = tx - dmCop.x;
-            const cdz = tz - dmCop.z;
-            const cd = Math.hypot(cdx, cdz) || 1;
-            dmCop.heading = Math.atan2(cdx, cdz);
-            if (cd > 6) {
-              dmCop.x += (cdx / cd) * 4.4 * dt;
-              dmCop.z += (cdz / cd) * 4.4 * dt;
-              const sw = Math.sin(elapsed * 11) * 0.45;
-              if (dmCop.ll) dmCop.ll.rotation.x = sw;
-              if (dmCop.lr) dmCop.lr.rotation.x = -sw;
-            }
-            dmCop.y = surfaceHeightAt(dmCop.x, dmCop.z);
-            dmCop.group.position.set(dmCop.x, dmCop.y, dmCop.z);
-            dmCop.group.rotation.y = dmCop.heading;
-            dmCop.shootCd -= dt;
-            if (cd < 26 && dmCop.shootCd <= 0) {
-              dmCop.shootCd = 1.9;
-              spawnBullet(dmCop.x, dmCop.y + 1.35, dmCop.z, cdx / cd, 0, cdz / cd, true, 5);
+            if (dmCop.knockTimer > 0) {
+              dmCop.knockTimer -= dt;
+              dmCop.x += (dmCop.vx || 0) * dt;
+              dmCop.z += (dmCop.vz || 0) * dt;
+              dmCop.vx = (dmCop.vx || 0) * Math.exp(-3.6 * dt);
+              dmCop.vz = (dmCop.vz || 0) * Math.exp(-3.6 * dt);
+              const kRatio = Math.max(0, dmCop.knockTimer / (dmCop.knockMax || 1.4));
+              dmCop.group.rotation.set(-Math.PI / 2 * Math.min(1, kRatio * 2.4), dmCop.heading, (dmCop.knockSpin || 0.3) * kRatio);
+              dmCop.group.position.set(dmCop.x, surfaceHeightAt(dmCop.x, dmCop.z) + 0.24, dmCop.z);
+            } else {
+              const cdx = tx - dmCop.x;
+              const cdz = tz - dmCop.z;
+              const cd = Math.hypot(cdx, cdz) || 1;
+              dmCop.heading = Math.atan2(cdx, cdz);
+              if (cd > 7.2) {
+                dmCop.x += (cdx / cd) * 4.2 * dt;
+                dmCop.z += (cdz / cd) * 4.2 * dt;
+                const sw = Math.sin(elapsed * 11) * 0.45;
+                if (dmCop.ll) dmCop.ll.rotation.x = sw;
+                if (dmCop.lr) dmCop.lr.rotation.x = -sw;
+              } else if (cd < 4.8) {
+                // Step back smoothly — NEVER glue to player or car!
+                dmCop.x -= (cdx / cd) * 2.8 * dt;
+                dmCop.z -= (cdz / cd) * 2.8 * dt;
+              }
+              const dmVeh = resolveCircleVsAllVehicles(dmCop.x, dmCop.z, dmCop.y || 0, 0.65, null, false);
+              dmCop.x = dmVeh.x;
+              dmCop.z = dmVeh.z;
+              dmCop.y = surfaceHeightAt(dmCop.x, dmCop.z);
+              dmCop.group.position.set(dmCop.x, dmCop.y, dmCop.z);
+              dmCop.group.rotation.set(0, dmCop.heading, 0);
+              dmCop.shootCd -= dt;
+              if (cd < 26 && dmCop.shootCd <= 0) {
+                dmCop.shootCd = 1.9;
+                spawnBullet(dmCop.x, dmCop.y + 1.35, dmCop.z, cdx / cd, 0, cdz / cd, true, 5);
+              }
             }
           } else if (pc.shootCd <= 0) {
             pc.shootCd = 2.4;
@@ -4458,7 +4546,7 @@ import { createWorld } from './src/world.js?v=4';
           }
         }
 
-        if (d < 4.4 && pxSpeed < 4.2 && !activePlane && !activeShip && !activeHeli) {
+        if (d < (activeCar ? 6.2 : 4.2) && pxSpeed < 2.2 && !activePlane && !activeShip && !activeHeli) {
           beingPinnedByPolice = true;
         }
       } else if (pc.returning) {
@@ -4539,14 +4627,28 @@ import { createWorld } from './src/world.js?v=4';
           pc.z += (sz / sd) * push;
         }
       }
+      // Solid separation vs ALL cars, cruisers, traffic, police bikes & bicycles!
+      const pcVeh = resolveCircleVsAllVehicles(pc.x, pc.z, pc.y || 0, 1.38, pc, true);
+      if (pcVeh.hit) {
+        pc.x = pcVeh.x;
+        pc.z = pcVeh.z;
+        if (pcVeh.hitObj === activeCar && pc.hitCd <= 0) {
+          pc.hitCd = 1.2;
+          pc.vx = (pc.vx || 0) + pcVeh.normX * 7.5;
+          pc.vz = (pc.vz || 0) + pcVeh.normZ * 7.5;
+          pc.speed = -4.2;
+        }
+      }
       pc.y = surfaceHeightAt(pc.x, pc.z);
       pc.group.position.set(pc.x, pc.y, pc.z);
       pc.group.rotation.y = pc.heading;
       for (const w of pc.wheels) w.rotation.x += pc.speed * dt * 2.2;
     }
 
-    // 2B. Police Pursuit Motorcycles (Road patrol, chase, solid separation, return to station!)
-    for (const pb of world.policeBikes || []) {
+    // 2B. Police Pursuit Motorcycles (Flank pursuit, ZERO hood clipping, crash-lean recoil & return to station!)
+    const allBikes = world.policeBikes || [];
+    for (let bi = 0; bi < allBikes.length; bi++) {
+      const pb = allBikes[bi];
       if (pb.shootCd > 0) pb.shootCd -= dt;
       if (pb.hitCd > 0) pb.hitCd = Math.max(0, pb.hitCd - dt);
       const isThisCity = activeCityId === pb.cityId || (playerHiddenFromPolice && Math.hypot(searchX - pb.cityCx, searchZ - pb.cityCz) <= pb.cityRadius + 24);
@@ -4556,22 +4658,45 @@ import { createWorld } from './src/world.js?v=4';
       if (pb.policeBarL) pb.policeBarL.emissiveIntensity = (chasing && blinkA) ? 2.6 : 0.15;
       if (pb.policeBarR) pb.policeBarR.emissiveIntensity = (chasing && !blinkA) ? 2.6 : 0.15;
 
+      // GTA-style sideways crash/skid recovery when knocked by a car or bike!
+      if (pb.crashTimer > 0) {
+        pb.crashTimer = Math.max(0, pb.crashTimer - dt);
+        pb.x += (pb.vx || 0) * dt;
+        pb.z += (pb.vz || 0) * dt;
+        pb.vx = (pb.vx || 0) * Math.exp(-3.4 * dt);
+        pb.vz = (pb.vz || 0) * Math.exp(-3.4 * dt);
+        const crashVeh = resolveCircleVsAllVehicles(pb.x, pb.z, pb.y || 0, 0.95, pb, false);
+        pb.x = crashVeh.x; pb.z = crashVeh.z;
+        const cCol = resolveRectColliders(pb.x, pb.z, 0.85, world.getCollidersNear(pb.x, pb.z));
+        pb.x = cCol.x; pb.z = cCol.z;
+        pb.y = surfaceHeightAt(pb.x, pb.z);
+        pb.group.position.set(pb.x, pb.y, pb.z);
+        const lean = Math.min(1, pb.crashTimer / 0.8) * 1.12 * (pb.crashSide || 1);
+        pb.group.rotation.set(0, pb.heading, lean);
+        if (Math.random() < 0.45) world.spawnParticle(pb.x, pb.y + 0.35, pb.z, 0, 1.1, 0, 0xfbbf24, 0.25, 0.24);
+        continue;
+      }
+
       let gx, gz, tspd;
       if (searchingOldCar) {
-        const ang = -elapsed * 0.85 + (pb.stationX || 0) * 0.05;
-        gx = searchX + Math.cos(ang) * 11.5;
-        gz = searchZ + Math.sin(ang) * 11.5;
+        const ang = -elapsed * 0.85 + bi * 2.1;
+        gx = searchX + Math.cos(ang) * 12.0;
+        gz = searchZ + Math.sin(ang) * 12.0;
         tspd = 11.5;
       } else if (chasing) {
-        gx = tx; gz = tz;
-        const d = Math.hypot(gx - pb.x, gz - pb.z);
-        nearestDist = Math.min(nearestDist, d);
-        tspd = d > 9 ? 22 : 6;
-        if (d < 20 && pb.shootCd <= 0) {
-          pb.shootCd = 2.8;
-          spawnBullet(pb.x, pb.y + 1.25, pb.z, (gx - pb.x) / (d || 1), 0, (gz - pb.z) / (d || 1), true, 4);
+        // Flanking arc keeps police motorcycles beside/behind the car — NEVER onto the hood!
+        const flankAng = elapsed * 0.48 + bi * 2.4 + 0.9;
+        const rawD = Math.hypot(tx - pb.x, tz - pb.z);
+        const orbitR = activeCar ? 9.2 : 6.2;
+        gx = rawD > 15 ? tx + Math.cos(flankAng) * 3.5 : tx + Math.cos(flankAng) * orbitR;
+        gz = rawD > 15 ? tz + Math.sin(flankAng) * 3.5 : tz + Math.sin(flankAng) * orbitR;
+        nearestDist = Math.min(nearestDist, rawD);
+        tspd = rawD > 14 ? 23 : (rawD > orbitR + 1 ? 10 : 4);
+        if (rawD < 22 && pb.shootCd <= 0) {
+          pb.shootCd = 2.6;
+          spawnBullet(pb.x, pb.y + 1.25, pb.z, (tx - pb.x) / (rawD || 1), 0, (tz - pb.z) / (rawD || 1), true, 4);
         }
-        if (d < 3.6 && pxSpeed < 4.0 && !activePlane && !activeShip && !activeHeli) beingPinnedByPolice = true;
+        if (rawD < 4.0 && pxSpeed < 2.0 && !activeCar && !activePlane && !activeShip && !activeHeli) beingPinnedByPolice = true;
       } else if (pb.returning) {
         gx = pb.stationX; gz = pb.stationZ;
         const dH = Math.hypot(gx - pb.x, gz - pb.z);
@@ -4591,7 +4716,7 @@ import { createWorld } from './src/world.js?v=4';
         let diff = desH - pb.heading;
         while (diff > Math.PI) diff -= Math.PI * 2;
         while (diff < -Math.PI) diff += Math.PI * 2;
-        pb.heading += diff * Math.min(1, dt * 5.0);
+        pb.heading += diff * Math.min(1, dt * 5.2);
       }
       pb.speed = T.MathUtils.damp(pb.speed, tspd, 5, dt);
       const nx = pb.x + (Math.sin(pb.heading) * pb.speed + (pb.vx || 0)) * dt;
@@ -4600,40 +4725,75 @@ import { createWorld } from './src/world.js?v=4';
       pb.vz = (pb.vz || 0) * Math.pow(0.08, dt);
       const colB = resolveRectColliders(nx, nz, 0.85, world.getCollidersNear(nx, nz));
       if (isWalkableLand(colB.x, colB.z)) { pb.x = colB.x; pb.z = colB.z; }
-      for (const pc of world.policePatrols) {
-        const sx = pb.x - pc.x;
-        const sz = pb.z - pc.z;
-        const sd = Math.hypot(sx, sz);
-        if (sd < 3.0 && sd > 0.01) { pb.x += (sx / sd) * (3.0 - sd); pb.z += (sz / sd) * (3.0 - sd); }
+      // SOLID separation vs ALL cars, cruisers, traffic, other police bikes, bicycles & tanks!
+      const pbVeh = resolveCircleVsAllVehicles(pb.x, pb.z, pb.y || 0, 0.92, pb, false);
+      if (pbVeh.hit) {
+        pb.x = pbVeh.x;
+        pb.z = pbVeh.z;
+        pb.vx = pbVeh.normX * 7.8;
+        pb.vz = pbVeh.normZ * 7.8;
+        pb.speed = -3.8;
+        if (pbVeh.hitObj === activeCar && pb.hitCd <= 0) {
+          pb.hitCd = 1.4;
+          pb.crashTimer = 1.15;
+          pb.crashSide = (Math.random() < 0.5 ? -1 : 1);
+          sound.playScrape();
+          world.spawnParticle(pb.x, pb.y + 0.5, pb.z, pbVeh.normX * 3, 2.1, pbVeh.normZ * 3, 0xfbbf24, 0.28, 0.28);
+        }
       }
       pb.y = surfaceHeightAt(pb.x, pb.z);
       pb.group.position.set(pb.x, pb.y, pb.z);
-      pb.group.rotation.y = pb.heading;
+      pb.group.rotation.set(0, pb.heading, 0);
       for (const w of pb.wheels) w.rotation.x += pb.speed * dt * 2.5;
     }
 
-    // 3. City-Scoped Police Officers (Armed — low damage to cars!)
-    for (const cop of world.policeOfficers) {
+    // 3. City-Scoped Police Officers (Tactical spacing, solid separation & GTA knockback/stagger animations!)
+    for (let oi = 0; oi < world.policeOfficers.length; oi++) {
+      const cop = world.policeOfficers[oi];
       if (cop.hitCd > 0) cop.hitCd -= dt;
       if (cop.shootCd > 0) cop.shootCd -= dt;
       if (cop.dead) {
+        cop.x += (cop.vx || 0) * dt;
+        cop.z += (cop.vz || 0) * dt;
+        cop.vx = (cop.vx || 0) * Math.exp(-3.8 * dt);
+        cop.vz = (cop.vz || 0) * Math.exp(-3.8 * dt);
         cop.group.rotation.x = -Math.PI / 2;
-        cop.group.position.y = 0.24;
+        cop.group.position.set(cop.x, surfaceHeightAt(cop.x, cop.z) + 0.24, cop.z);
         cop.respawnTimer -= dt;
         if (cop.respawnTimer <= 0) {
           cop.dead = false;
           cop.hp = 120;
           cop.x = cop.homeX;
           cop.z = cop.homeZ;
+          cop.vx = 0; cop.vz = 0; cop.vy = 0;
           cop.group.rotation.set(0, 0, 0);
         }
         continue;
       }
       if (cop.knockTimer > 0) {
         cop.knockTimer -= dt;
-        cop.group.rotation.x = -Math.PI / 2;
-        cop.group.position.y = 0.24;
-        if (cop.knockTimer <= 0) cop.group.rotation.x = 0;
+        cop.x += (cop.vx || 0) * dt;
+        cop.z += (cop.vz || 0) * dt;
+        cop.vx = (cop.vx || 0) * Math.exp(-3.2 * dt);
+        cop.vz = (cop.vz || 0) * Math.exp(-3.2 * dt);
+        cop.vy = (cop.vy || 0) - 18 * dt;
+        const gY = surfaceHeightAt(cop.x, cop.z);
+        cop.y = Math.max(gY, (cop.y || gY) + cop.vy * dt);
+        if (cop.y <= gY + 0.01 && cop.vy < -1.5) {
+          cop.vy = -cop.vy * 0.28; // realistic ground bounce!
+          world.spawnParticle(cop.x, gY + 0.15, cop.z, 0, 0.9, 0, 0xd6d3d1, 0.35, 0.4);
+        }
+        const kVeh = resolveCircleVsAllVehicles(cop.x, cop.z, cop.y, 0.65, null, false);
+        cop.x = kVeh.x; cop.z = kVeh.z;
+        const kMax = cop.knockMax || 1.6;
+        const kRem = Math.max(0, cop.knockTimer);
+        // Phase 1: tumble back; Phase 2: lie down; Phase 3: smooth push-up rise!
+        const fallAmt = kRem > kMax * 0.28 ? Math.min(1, (kMax - kRem) * 4.5 + 0.35) : (kRem / (kMax * 0.28));
+        cop.group.position.set(cop.x, cop.y + fallAmt * 0.24, cop.z);
+        cop.group.rotation.set(-Math.PI / 2 * fallAmt, cop.knockHeading || cop.heading, (cop.knockSpin || 0.3) * fallAmt);
+        if (cop.ll) cop.ll.rotation.x = fallAmt * 0.45;
+        if (cop.lr) cop.lr.rotation.x = -fallAmt * 0.35;
+        if (cop.knockTimer <= 0) { cop.group.rotation.set(0, cop.heading, 0); cop.vy = 0; }
         continue;
       }
 
@@ -4642,36 +4802,71 @@ import { createWorld } from './src/world.js?v=4';
         const tgtZ = playerHiddenFromPolice ? searchZ : tz;
         const dx = tgtX - cop.x;
         const dz = tgtZ - cop.z;
-        const d = Math.hypot(dx, dz);
+        const d = Math.hypot(dx, dz) || 1;
         if (!playerHiddenFromPolice) nearestDist = Math.min(nearestDist, d);
-        const stopR = playerHiddenFromPolice ? 6.0 : 2.2;
+        // Tactical firing standoff (NEVER glue to player's ankles or car tires!)
+        const stopR = playerHiddenFromPolice ? 6.5 : (activeCar ? 5.8 : 3.4);
+        const tooCloseR = activeCar ? 4.4 : 2.3;
         if (d < 48 && d > stopR) {
           cop.heading = Math.atan2(dx, dz);
-          const spd = playerHiddenFromPolice ? 3.2 : (wanted >= 3 ? 5.6 : 4.2);
+          const spd = playerHiddenFromPolice ? 3.2 : (wanted >= 3 ? 5.4 : 4.2);
           const nx = cop.x + (dx / d) * spd * dt;
           const nz = cop.z + (dz / d) * spd * dt;
-          const cCol = resolveRectColliders(nx, nz, 0.45, world.getCollidersNear(nx, nz));
+          const cCol = resolveRectColliders(nx, nz, 0.5, world.getCollidersNear(nx, nz));
           cop.x = cCol.x;
           cop.z = cCol.z;
-          const sw = Math.sin(elapsed * 12) * 0.5;
+          const sw = Math.sin(elapsed * 11 + oi) * 0.48;
+          cop.ll.rotation.x = sw;
+          cop.lr.rotation.x = -sw;
+        } else if (d < tooCloseR) {
+          // Step back cleanly away from player / car bumper!
+          cop.heading = Math.atan2(dx, dz);
+          cop.x -= (dx / d) * 3.2 * dt;
+          cop.z -= (dz / d) * 3.2 * dt;
+          const sw = Math.sin(elapsed * 9 + oi) * 0.3;
           cop.ll.rotation.x = sw;
           cop.lr.rotation.x = -sw;
         } else {
+          // Subtle lateral tactical strafe while aiming
+          cop.heading = Math.atan2(dx, dz);
+          const strafe = (oi % 2 === 0 ? 1 : -1) * 1.15;
+          cop.x += (-dz / d) * strafe * dt;
+          cop.z += (dx / d) * strafe * dt;
           cop.ll.rotation.x = 0;
           cop.lr.rotation.x = 0;
         }
         if (!playerHiddenFromPolice) {
-          if (d < 2.3 && !activeCar && !activePlane && !activeHeli && !activeShip) {
+          if (d < 3.4 && !activeCar && !activePlane && !activeHeli && !activeShip && pxSpeed < 2.2) {
             beingPinnedByPolice = true;
           }
           if (d < 32 && cop.shootCd <= 0 && wanted >= 1) {
-            cop.shootCd = 1.6;
-            spawnBullet(cop.x, cop.y + 1.35, cop.z, dx / (d || 1), 0, dz / (d || 1), true, 6);
+            cop.shootCd = 1.65;
+            spawnBullet(cop.x, cop.y + 1.35, cop.z, dx / d, 0, dz / d, true, 6);
           }
         }
       } else {
         cop.ll.rotation.x = 0;
         cop.lr.rotation.x = 0;
+      }
+
+      // Solid separation vs ALL vehicles so cops NEVER stand inside cars/bikes!
+      const copVeh = resolveCircleVsAllVehicles(cop.x, cop.z, cop.y || 0, 0.68, null, false);
+      cop.x = copVeh.x;
+      cop.z = copVeh.z;
+      // Solid squad separation vs other officers so cops spread out naturally!
+      for (let oj = 0; oj < oi; oj++) {
+        const other = world.policeOfficers[oj];
+        if (!other || other.dead) continue;
+        const sx = cop.x - other.x;
+        const sz = cop.z - other.z;
+        const sd = Math.hypot(sx, sz);
+        if (sd < 1.25 && sd > 0.001) {
+          const push = (1.25 - sd) * 0.5;
+          cop.x += (sx / sd) * push;
+          cop.z += (sz / sd) * push;
+          other.x -= (sx / sd) * push;
+          other.z -= (sz / sd) * push;
+        }
       }
       cop.y = surfaceHeightAt(cop.x, cop.z);
       cop.group.position.set(cop.x, cop.y, cop.z);
@@ -5542,16 +5737,50 @@ import { createWorld } from './src/world.js?v=4';
       const nx = T.MathUtils.clamp(bk.x + Math.sin(bk.heading) * bk.speed * dt, -1080, 1080);
       const nz = T.MathUtils.clamp(bk.z + Math.cos(bk.heading) * bk.speed * dt, -1080, 1080);
       const colB = resolveRectColliders(nx, nz, 0.65, world.getCollidersNear(nx, nz));
-      if (isWalkableLand(colB.x, colB.z)) {
-        bk.x = colB.x;
-        bk.z = colB.z;
+      const colBVeh = resolveCircleVsAllVehicles(colB.x, colB.z, bk.y || 0, 0.68, bk, false);
+      if (colBVeh.hit) {
+        if (Math.abs(bk.speed) > 2.2) {
+          sound.playScrape();
+          world.spawnParticle(colBVeh.x - colBVeh.normX * 0.35, (bk.y || 0) + 0.55, colBVeh.z - colBVeh.normZ * 0.35, colBVeh.normX * 2.4, 1.8, colBVeh.normZ * 2.4, 0xfbbf24, 0.25, 0.22);
+        }
+        bk.speed *= -0.35;
+        bk.wobbleTimer = 0.55;
+      }
+      if (isWalkableLand(colBVeh.x, colBVeh.z)) {
+        bk.x = colBVeh.x;
+        bk.z = colBVeh.z;
       } else {
         bk.speed = 0;
       }
+      // Solid bicycle-vs-person bump & GTA knockback!
+      for (const plist of [world.npcs, world.cityPeds || [], world.policeOfficers || []]) {
+        for (const p of plist) {
+          if (!p || p.dead || p.knockTimer > 0 || p.companionActive) continue;
+          const pdx = bk.x - p.x;
+          const pdz = bk.z - p.z;
+          const pd = Math.hypot(pdx, pdz);
+          if (pd < 1.05 && pd > 0.001) {
+            const ux = pdx / pd;
+            const uz = pdz / pd;
+            bk.x += ux * (1.05 - pd) * 0.55;
+            bk.z += uz * (1.05 - pd) * 0.55;
+            if (Math.abs(bk.speed) > 4.2) {
+              knockbackActor(p, -ux, -uz, Math.min(9, Math.abs(bk.speed) * 0.85), 1.3);
+              bk.speed *= 0.65;
+              sound.playPunch(true);
+            } else {
+              p.x -= ux * (1.05 - pd) * 0.55;
+              p.z -= uz * (1.05 - pd) * 0.55;
+            }
+          }
+        }
+      }
+      bk.wobbleTimer = Math.max(0, (bk.wobbleTimer || 0) - dt);
+      const wobbleRoll = bk.wobbleTimer > 0 ? Math.sin(elapsed * 32) * 0.24 * (bk.wobbleTimer / 0.55) : 0;
       bk.y = surfaceHeightAt(bk.x, bk.z);
       bk.group.position.set(bk.x, bk.y, bk.z);
       bk.group.rotation.y = bk.heading;
-      bk.group.rotation.z = steerIn * 0.2 * Math.min(1, Math.abs(bk.speed) / 8);
+      bk.group.rotation.z = steerIn * 0.2 * Math.min(1, Math.abs(bk.speed) / 8) + wobbleRoll;
       for (const w of bk.wheels) w.rotation.x += bk.speed * dt * 2.8;
       if (bk.crank) bk.crank.rotation.x += bk.speed * dt * 2.2;
 
@@ -6220,15 +6449,28 @@ import { createWorld } from './src/world.js?v=4';
         car.chassisGroup.rotation.z = T.MathUtils.damp(car.chassisGroup.rotation.z, bodyRoll, 9, dt);
       }
 
-      // Vehicular collisions with pedestrians & police officers!
-      if (Math.abs(car.speed) > 4.2) {
-        for (const arr of [world.npcs, world.policeOfficers]) {
+      // Solid vehicular collisions with pedestrians & police officers (real knockback + push-out at ANY speed!)
+      if (Math.abs(car.speed) > 1.2) {
+        const hitGroups = [world.npcs, world.cityPeds || [], world.policeOfficers || [], world.dismountedCops || []];
+        for (const arr of hitGroups) {
           for (const a of arr) {
-            if (a.dead || a.companionActive || a.hitCd > 0) continue;
-            if (Math.hypot(car.x - a.x, car.z - a.z) < 2.1) {
-              const impactDmg = Math.min(100, Math.round(Math.abs(car.speed) * 6.5));
-              sound.playCrash(0.45);
-              hitActor(a, impactDmg, 'Vehicular Assault');
+            if (!a || a.dead || a.companionActive) continue;
+            const adx = a.x - car.x;
+            const adz = a.z - car.z;
+            const ad = Math.hypot(adx, adz);
+            const hitR = (car.halfW || 1.05) + 0.95;
+            if (ad < hitR && ad > 0.001) {
+              const ux = adx / ad;
+              const uz = adz / ad;
+              a.x = car.x + ux * (hitR + 0.35);
+              a.z = car.z + uz * (hitR + 0.35);
+              const absSpd = Math.abs(car.speed);
+              knockbackActor(a, ux, uz, Math.min(14, 5.2 + absSpd * 0.72), absSpd > 9 ? 2.2 : 1.35);
+              if (absSpd > 4.2 && (a.hitCd || 0) <= 0) {
+                const impactDmg = Math.min(100, Math.round(absSpd * 5.2));
+                sound.playCrash(Math.min(0.65, 0.28 + absSpd * 0.025));
+                hitActor(a, impactDmg, 'Vehicular Assault');
+              }
             }
           }
         }
@@ -6504,6 +6746,25 @@ import { createWorld } from './src/world.js?v=4';
         const bounce = (moving && player.grounded) ? Math.abs(Math.sin(elapsed * walkRate)) * (keys.shift ? 0.06 : 0.028) : 0;
         player.group.position.set(player.x, player.y + bounce, player.z);
         player.group.rotation.y = player.heading;
+      }
+    }
+
+    // Parked bicycles react physically when bumped by cars/cruisers (no overlap, real slide & wobble!)
+    for (const bk of world.bicycles || []) {
+      if (bk === activeBike) continue;
+      if (Math.abs(bk.vx || 0) > 0.04 || Math.abs(bk.vz || 0) > 0.04 || (bk.wobbleTimer || 0) > 0) {
+        bk.x = T.MathUtils.clamp(bk.x + (bk.vx || 0) * dt, -1080, 1080);
+        bk.z = T.MathUtils.clamp(bk.z + (bk.vz || 0) * dt, -1080, 1080);
+        bk.vx = (bk.vx || 0) * Math.exp(-3.4 * dt);
+        bk.vz = (bk.vz || 0) * Math.exp(-3.4 * dt);
+        bk.wobbleTimer = Math.max(0, (bk.wobbleTimer || 0) - dt);
+        const bc = resolveRectColliders(bk.x, bk.z, 0.55, world.getCollidersNear(bk.x, bk.z));
+        bk.x = bc.x; bk.z = bc.z;
+        const bv = resolveCircleVsAllVehicles(bk.x, bk.z, bk.y || 0, 0.58, bk, false);
+        bk.x = bv.x; bk.z = bv.z;
+        bk.y = surfaceHeightAt(bk.x, bk.z);
+        bk.group.position.set(bk.x, bk.y, bk.z);
+        bk.group.rotation.set(0, bk.heading, bk.wobbleTimer > 0 ? Math.sin(elapsed * 26) * 0.35 * (bk.wobbleTimer / 0.85) : 0);
       }
     }
 
